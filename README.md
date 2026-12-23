@@ -27,9 +27,11 @@ Then:
 
     docker compose up -d --build     # PostgreSQL 18 and Alpine with Python 3.15
     docker compose exec dev bash     # shell in the container; the repo is mounted at /app
+    python -m db.importer --forge vendor/forge/forge-gui/res    # in the container: import the cards
+    python main.py "Y'shtola, Night's Blessed" --db             # rank from the database
     docker compose down              # stop; add -v to also delete the database
 
-The same `DATABASE_CONNECTION` works on the host and in the container. If your user id is not
+The same `DATABASE_CONNECTION` works on the host and in the container; `DATABASE_URL` overrides it. If your user id is not
 1000, build with `DEV_UID=$(id -u) docker compose up -d --build`.
 
 ## Files
@@ -38,8 +40,11 @@ The same `DATABASE_CONNECTION` works on the host and in the container. If your u
 - `lowering.py` – the lowering tables (with listener limits, optionality, counter types): 21 effect APIs, 66 neutral APIs, 17 trigger modes, cost parsing, filters
 - `engine.py`   – propagator (`run`), link builders, synergy quotient
 - `combos.py`   – loop (infinite combo) search: listener-graph 2-cycles, confirmed by propagation
+- `dataset.py`  – the lowered seed, candidate pool and coverage for one run, built from files
+- `db/`         – PostgreSQL storage: migrations, incremental importer, loader
 - `main.py`     – CLI, coverage report, ranking, loops, traces
 - `test_loops.py` – loop regression tests: `python -m pytest test_loops.py -q`
+- `test_db.py`  – database tests (need `DATABASE_URL` or `DATABASE_CONNECTION`)
 - `yshtola_run.txt`, `results.json`, `results_combos.json` – output for Y'shtola, Night's Blessed
 
 ## Known limits

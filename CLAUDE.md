@@ -11,9 +11,9 @@ convention updates this file in the same pull request.
 ## Status
 
 The code is a working prototype. It parses all Forge card scripts, lowers the most common
-effects into the event model, ranks candidates for one commander, and finds two-card loops.
-Postgres storage, gap filling, per-effect scores, effect guards and the search front end are
-designed but not built yet (see Roadmap).
+effects into the event model, stores the result in PostgreSQL, ranks candidates for one commander
+(from the files or the database), and finds two-card loops. Gap filling, per-effect scores, effect
+guards and the search front end are designed but not built yet (see Roadmap).
 
 ## Getting started
 
@@ -25,12 +25,17 @@ git -C vendor/forge sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/
 # Rank partners for a commander
 python main.py "Y'shtola, Night's Blessed" --forge vendor/forge/forge-gui/res --top 40 --json results.json
 
-# Tests
+# Or import once into PostgreSQL and rank from there (needs psycopg 3 and DATABASE_URL)
+python -m db.importer --forge vendor/forge/forge-gui/res
+python main.py "Y'shtola, Night's Blessed" --db --top 40
+
+# Tests (the database tests are skipped without DATABASE_URL)
 FORGE_RES=vendor/forge/forge-gui/res python -m pytest -q
 ```
 
 Or work in containers (PostgreSQL 18, Alpine with Python 3.15, repo mounted at `/app`):
 `docker compose up -d --build`, then `docker compose exec dev bash`. Needs `.env.dev`; see README.
+Its `DATABASE_CONNECTION` is used when `DATABASE_URL` is not set.
 
 A full run takes a few seconds. The first run on a cold disk is slower because it reads about
 35,000 small files; on Windows, antivirus scanning makes this much worse.
@@ -69,6 +74,33 @@ A full run takes a few seconds. The first run on a cold disk is slower because i
 5. **Fill gaps** for cards with unknown nodes: LLM output under a strict schema, checked against
    Forge's `DeckHas` / `DeckNeeds` hints and flagged as lower confidence. *(planned)*
 6. **Index** event kind to producers and to listeners, so matching never scans all pairs. *(planned)*
+
+## Database
+
+`db/importer.py` stores the output of steps 1, 2 and 4 so later stages don't re-parse the scripts;
+`main.py --db` reads the latest snapshot and must give the same ranking and loops as a file run.
+
+- **Schema**: plain SQL in `db/migrations/`, applied in name order by `db/migrate.py` (the importer
+  runs it too). Never edit an applied migration; add the next number.
+- **Snapshots**: one per import, in one transaction, each with its own full copy of the rows, so a
+  query only filters on `snapshot_id`. If nothing changed, the latest snapshot is kept. Old
+  snapshots are never pruned (about 75 MB each).
+- **Incremental**: scripts are compared by git blob sha (uncommitted edits are hashed from disk).
+  Changed ones are parsed; the rest are copied inside the database. `engine_version` is a hash of
+  `forge.py`, `lowering.py`, the migrations and the `db/` modules that build rows; when it changes,
+  everything is re-imported. Add any new module that affects stored rows to `engine_version()`.
+- **Coverage**: `card_count` and `fully_lowered` cover the legal pool without non-deck types, like
+  the CLI's coverage line, not every row in `cards`.
+- **Order matters**: `cards.position` is the `load_cards()` directory-walk order, which breaks ties
+  between equal scores. It can differ between file systems. `ordinal` keeps a card's listeners,
+  uses and modifiers in order.
+- **`filter_sql`** may accept more cards than `card_matches`, never fewer: always re-check in Python.
+  Colour filters use `cards.colors` (mana cost), not `color_identity`. The ranking loads the whole
+  pool without it, because cards can link to the seed without matching its cast filter and
+  specificity is measured over the pool. When `card_matches` learns a property, `filter_sql.py`
+  may follow.
+- A new field on `Event`, `Listener`, `Use`, `Modifier` or `Card` needs a place in the importer,
+  the loader and, if it is a column, a migration; `test_db.py` compares both paths card by card.
 
 ## The card model
 
@@ -156,11 +188,14 @@ Later: three-card chains and three-card loops, from a breadth-limited walk of th
 Layout:
 
     forge.py       script parser, Card metadata (MV, colour identity), approximate legal pool
-    lowering.py    Event, Listener, Use, Modifier; card_matches(); the lowering tables
+    lowering.py    Event, Listener, Use, Modifier; card_matches(); the lowering tables; lower_card()
+    dataset.py     the lowered seed, pool and coverage for one run, built from files
     engine.py      run() propagator with loop detection, link builders, synergy_quotient()
     combos.py      loop candidates from the listener graph, confirmed by propagation
     main.py        CLI: coverage report, ranking, loops, traces
+    db/            migrate.py, importer.py, loader.py, serialise.py, filter_sql.py, migrations/
     test_loops.py  loop-detection regression tests
+    test_db.py     import, round-trip and filter tests, in temporary schemas
     docker-compose.yml  dev environment: Postgres and a Python container
 
 Conventions:

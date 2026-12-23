@@ -8,6 +8,9 @@ Anything not in a table becomes an `unknown` entry, which is how coverage is mea
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from forge import Card, params
@@ -125,7 +128,25 @@ def amount_of(card: Card, raw: str | None, default: float = 1) -> tuple[float, b
 
 # --------------------------------------------------------------------------- effect lowering
 
-UNKNOWN_SINK: list[str] = []      # filled during lowering, read by the coverage report
+_unknown_nodes: ContextVar[list[str] | None] = ContextVar("unknown_nodes", default=None)
+
+
+@contextmanager
+def collect_unknown() -> Iterator[list[str]]:
+    """Collect the unlowered APIs and `T:<Mode>`s met inside the block, one entry per occurrence."""
+    nodes: list[str] = []
+    token = _unknown_nodes.set(nodes)
+    try:
+        yield nodes
+    finally:
+        _unknown_nodes.reset(token)
+
+
+def _note_unknown(node: str) -> None:
+    nodes = _unknown_nodes.get()
+    if nodes is not None:
+        nodes.append(node)
+
 
 # APIs that move no game resources the propagator tracks; lowering them to nothing is correct
 NEUTRAL = {"Cleanup", "Pump", "PumpAll", "Animate", "AnimateAll", "Tap", "Untap", "TapAll",
@@ -200,7 +221,7 @@ def lower_effect(card: Card, node: dict) -> list[Event]:
         return []
     if api in NEUTRAL or not api:
         return []
-    UNKNOWN_SINK.append(api)
+    _note_unknown(api)
     return []
 
 
@@ -312,7 +333,7 @@ def lower_listener(card: Card, trig: dict) -> Listener | None:
     if mode == "ChangesZone" and trig.get("ValidCard", "").startswith("Card.Self"):
         return None                     # "when this enters/dies": part of the card's own use
     if mode not in TRIGGER_LOWERING:
-        UNKNOWN_SINK.append("T:" + mode)
+        _note_unknown("T:" + mode)
         return None
     kind, who_key, filt_key = TRIGGER_LOWERING[mode]
     who = player_of(trig.get(who_key)) if who_key else None
@@ -429,3 +450,28 @@ def modifiers_of(card: Card) -> list[Modifier]:
                 mods.append(Modifier(card, "DamageAdd", int(m.group(1)), r.get("ValidSource"),
                                      r.get("Description", "")))
     return mods
+
+
+# --------------------------------------------------------------------------- whole card
+
+
+@dataclass
+class LoweredCard:
+    """Everything lowering says about one card."""
+    card: Card
+    listeners_at: dict[int, Listener]     # index of the T: line -> listener
+    uses: list[Use]
+    modifiers: list[Modifier]
+    unknown: list[str] = field(default_factory=list)   # empty = fully lowered
+
+    @property
+    def listeners(self) -> list[Listener]:
+        return list(self.listeners_at.values())
+
+
+def lower_card(card: Card) -> LoweredCard:
+    with collect_unknown() as unknown:
+        uses = uses_of(card)
+        listeners = {i: l for i, t in enumerate(card.triggers) if (l := lower_listener(card, t))}
+        mods = modifiers_of(card)
+    return LoweredCard(card, listeners, uses, mods, unknown)

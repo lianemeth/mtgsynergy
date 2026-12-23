@@ -1,6 +1,8 @@
 """Rank synergy partners for a seed card using Forge scripts.
 
-usage: python main.py "Y'shtola, Night's Blessed" [--forge PATH] [--top N] [--json OUT]
+usage: python main.py "Y'shtola, Night's Blessed" [--forge PATH | --db] [--top N] [--json OUT]
+
+--db reads the latest snapshot written by `python -m db.importer` instead of parsing files.
 """
 from __future__ import annotations
 
@@ -9,32 +11,38 @@ import json
 import math
 from collections import Counter
 
-import lowering
+from combos import find_combos
+from dataset import Dataset, from_files
 from engine import (links_fed_by_seed, links_for_modifier, links_for_use, run,
                     synergy_quotient)
-from combos import find_combos
-from forge import NON_DECK_TYPES, legal_pool, load_cards
-from lowering import lower_listener, modifiers_of, uses_of
+
+CHECKS = ["Toxic Deluge", "Aladdin's Ring", "Y'shtola Rhul", "Sanguine Bond", "Exquisite Blood",
+          "Lightning Bolt", "Sign in Blood", "Torbran, Thane of Red Fell"]
+TRACES = ["Toxic Deluge", "Y'shtola Rhul"]
+
+
+def load_dataset(a: argparse.Namespace) -> Dataset:
+    names = [*CHECKS, *TRACES, *a.show]
+    if a.db:
+        from db.loader import load_dataset as from_db    # only --db needs psycopg
+        return from_db(a.seed, names)
+    return from_files(a.forge, a.seed, names)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("seed")
     ap.add_argument("--forge", default="/home/claude/vendor/forge/forge-gui/res")
+    ap.add_argument("--db", action="store_true",
+                    help="read the latest database snapshot instead of parsing Forge files")
     ap.add_argument("--top", type=int, default=25)
     ap.add_argument("--json")
     ap.add_argument("--show", nargs="*", default=[])
     a = ap.parse_args()
 
-    cards = load_cards(a.forge + "/cardsfolder")
-    pool_names = legal_pool(a.forge + "/editions")
-    seed = cards[a.seed]
+    data = load_dataset(a)
+    seed, listeners, pool = data.seed.card, data.seed.listeners, data.pool
     ident = seed.color_identity
-    pool = [c for n, c in cards.items()
-            if n in pool_names and n != seed.name and not n.startswith("A-")
-            and not (set(c.types) & NON_DECK_TYPES) and c.color_identity <= ident]
-
-    listeners = [l for t in seed.triggers if (l := lower_listener(seed, t))]
     print(f"Seed: {seed.name}  identity={''.join(sorted(ident))}")
     for i, l in enumerate(listeners):
         print(f"  L{i}: {l.mode:<10} waits for {l.pattern_kind}"
@@ -43,32 +51,23 @@ def main() -> None:
               f" -> {', '.join(map(str, l.effects))}")
 
     # ---- coverage over the whole legal pool (all colours) -------------------
-    lowering.UNKNOWN_SINK.clear()
-    full = [c for n, c in cards.items() if n in pool_names and not (set(c.types) & NON_DECK_TYPES)]
-    unknown_cards = 0
-    for c in full:
-        before = len(lowering.UNKNOWN_SINK)
-        uses_of(c)
-        for t in c.triggers:
-            lower_listener(c, t)
-        unknown_cards += len(lowering.UNKNOWN_SINK) > before
-    top_unknown = Counter(lowering.UNKNOWN_SINK).most_common(12)
-    nc3 = sum(1 for c in full if c.is_spell and "Creature" not in c.card_types and c.mv >= 3)
-    print(f"\nLegal-ish pool: {len(full):,} cards; {len(pool):,} in seed identity")
-    print(f"Fully lowered by this prototype's table: {1 - unknown_cards / len(full):.1%}")
-    print(f"Noncreature spells with MV>=3 in pool: {nc3:,} ({nc3 / len(full):.1%})")
-    print("Most common unlowered APIs/modes:", ", ".join(f"{k} {v}" for k, v in top_unknown))
+    cov = data.coverage
+    print(f"\nLegal-ish pool: {cov.cards:,} cards; {len(pool):,} in seed identity")
+    print(f"Fully lowered by this prototype's table: {cov.fully_lowered / cov.cards:.1%}")
+    print(f"Noncreature spells with MV>=3 in pool: {cov.big_spells:,} ({cov.big_spells / cov.cards:.1%})")
+    print("Most common unlowered APIs/modes:",
+          ", ".join(f"{k} {v}" for k, v in cov.unknown.most_common(12)))
 
     # ---- score every candidate ---------------------------------------------
     results = []
     pool_listeners = []
-    for c in pool:
-        links = []
-        for use in uses_of(c):
+    for lowered in pool:
+        c, links = lowered.card, []
+        for use in lowered.uses:
             links += links_for_use(seed, listeners, use, c.mv)
-        for mod in modifiers_of(c):
+        for mod in lowered.modifiers:
             links += links_for_modifier(seed, listeners, mod)
-        cl = [l for t in c.triggers if (l := lower_listener(c, t))]
+        cl = lowered.listeners
         pool_listeners += cl
         links += links_fed_by_seed(seed, listeners, cl)
         if links:
@@ -93,21 +92,21 @@ def main() -> None:
 
     rank_of = {c.name: (i + 1, sq) for i, (sq, c, _) in enumerate(scored)}
     print("\nChecks:")
-    for name in ["Toxic Deluge", "Aladdin's Ring", "Y'shtola Rhul", "Sanguine Bond", "Exquisite Blood",
-                 "Lightning Bolt", "Sign in Blood", "Torbran, Thane of Red Fell", *a.show]:
+    pool_names = {lowered.card.name for lowered in pool}
+    for name in [*CHECKS, *a.show]:
         print(f"  {name:<28} rank {rank_of.get(name, ('-', 0))[0]}  SQ {rank_of.get(name, ('-', 0))[1]:.2f}"
-              + ("" if name in cards else "  (not in Forge)")
-              + ("" if name in {c.name for c in pool} else "  (outside identity/pool)"))
+              + ("" if name in data.named else "  (not in Forge)")
+              + ("" if name in pool_names else "  (outside identity/pool)"))
 
-    for name in ["Toxic Deluge", "Y'shtola Rhul"]:
-        c = cards[name]
+    for name in TRACES:
+        lowered = data.named[name]
         print(f"\nTrace: {name}")
         if name == "Y'shtola Rhul":
             from engine import _PROBE
             from lowering import Event
-            sc = run(seed, listeners, [Event("Cast", "you", 1, card=_PROBE)], modifiers_of(c))
+            sc = run(seed, listeners, [Event("Cast", "you", 1, card=_PROBE)], lowered.modifiers)
         else:
-            sc = run(seed, listeners, uses_of(c)[0].events)
+            sc = run(seed, listeners, lowered.uses[0].events)
         print("\n".join("  " + t for t in sc.trace))
 
     # ---- loops: kept out of the synergy quotient, reported on their own --------
