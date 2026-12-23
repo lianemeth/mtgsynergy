@@ -14,6 +14,24 @@ See the design doc for the model and the scoring.
 
 About 4 seconds for the full pool on a laptop-class CPU.
 
+## Development with Docker
+
+Create `.env.dev` in the repo root (it is gitignored); the values must agree with each other:
+
+    DATABASE_CONNECTION=postgresql://forgedev:<password>@localhost:5432/forgedev
+    POSTGRES_USER=forgedev
+    POSTGRES_PASSWORD=<password>
+    POSTGRES_DB=forgedev
+
+Then:
+
+    docker compose up -d --build     # PostgreSQL 18 and Alpine with Python 3.15
+    docker compose exec dev bash     # shell in the container; the repo is mounted at /app
+    docker compose down              # stop; add -v to also delete the database
+
+The same `DATABASE_CONNECTION` works on the host and in the container. If your user id is not
+1000, build with `DEV_UID=$(id -u) docker compose up -d --build`.
+
 ## Files
 
 - `forge.py`    – script parser, card metadata (MV, colour identity), approximate legal pool from Forge set lists

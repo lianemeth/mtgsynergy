@@ -29,6 +29,9 @@ python main.py "Y'shtola, Night's Blessed" --forge vendor/forge/forge-gui/res --
 FORGE_RES=vendor/forge/forge-gui/res python -m pytest -q
 ```
 
+Or work in containers (PostgreSQL 18, Alpine with Python 3.15, repo mounted at `/app`):
+`docker compose up -d --build`, then `docker compose exec dev bash`. Needs `.env.dev`; see README.
+
 A full run takes a few seconds. The first run on a cold disk is slower because it reads about
 35,000 small files; on Windows, antivirus scanning makes this much worse.
 
@@ -158,6 +161,7 @@ Layout:
     combos.py      loop candidates from the listener graph, confirmed by propagation
     main.py        CLI: coverage report, ranking, loops, traces
     test_loops.py  loop-detection regression tests
+    docker-compose.yml  dev environment: Postgres and a Python container
 
 Conventions:
 

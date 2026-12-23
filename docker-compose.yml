@@ -1,0 +1,51 @@
+# Development environment: PostgreSQL plus an Alpine container with Python 3.15.
+# Credentials come from .env.dev (not committed); see README.md.
+name: mtgsynergy
+
+services:
+  db:
+    image: postgres:18-alpine
+    env_file: .env.dev # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18+ images keep data in a versioned directory below this path.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, so the init-time server (socket only) doesn't count as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  dev:
+    image: mtgsynergy-dev
+    build:
+      context: .
+      args:
+        # Match your host user so files created in the repo stay yours.
+        UID: ${DEV_UID:-1000}
+      dockerfile_inline: |
+        FROM python:3.15-alpine
+        RUN apk add --no-cache bash git
+        RUN pip install --no-cache-dir pytest
+        ARG UID=1000
+        RUN adduser -D -u $$UID -s /bin/bash dev
+        USER dev
+        WORKDIR /app
+    env_file: .env.dev # DATABASE_CONNECTION
+    # Share db's network so "localhost:5432" in DATABASE_CONNECTION works here as
+    # well as on the host. Ports for this container must be published on db.
+    network_mode: service:db
+    depends_on:
+      db:
+        condition: service_healthy
+        restart: true
+    volumes:
+      - .:/app
+    init: true
+    command: sleep infinity
+
+volumes:
+  pgdata:
