@@ -1,0 +1,230 @@
+# MTG synergy engine
+
+A search engine that ranks Magic: The Gathering cards by how strongly they interact with a
+given commander. It reads only what the cards say, never how often they are played, so it can
+surface unusual combinations that popularity-based sites like EDHREC miss.
+
+This file is the project's working guide for contributors and coding agents. It summarises the
+design, the model and the conventions. Keep it current: a change to the model, the scoring or a
+convention updates this file in the same pull request.
+
+## Status
+
+The code is a working prototype. It parses all Forge card scripts, lowers the most common
+effects into the event model, ranks candidates for one commander, and finds two-card loops.
+Postgres storage, gap filling, per-effect scores, effect guards and the search front end are
+designed but not built yet (see Roadmap).
+
+## Getting started
+
+```bash
+# Forge card scripts and set lists: sparse, blobless clone (~170 MB)
+git clone --depth 1 --filter=blob:none --sparse https://github.com/Card-Forge/forge.git vendor/forge
+git -C vendor/forge sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/editions
+
+# Rank partners for a commander
+python main.py "Y'shtola, Night's Blessed" --forge vendor/forge/forge-gui/res --top 40 --json results.json
+
+# Tests
+FORGE_RES=vendor/forge/forge-gui/res python -m pytest -q
+```
+
+A full run takes a few seconds. The first run on a cold disk is slower because it reads about
+35,000 small files; on Windows, antivirus scanning makes this much worse.
+
+## Principles and decisions
+
+- **No rules engine.** A typed event model plus a bounded propagator covers the interactions the
+  project cares about. Full game simulation is reserved for re-ranking a short list, later.
+- **Python only.** Python 3.12+, PostgreSQL for stored pipeline stages and indexes. Don't move to
+  Java to use Forge as a library: Forge's effect semantics live in executable Java code, so Java
+  would only replace the small parsing step, not the lowering. 
+- **Every score is explainable.** Keep the links and factors behind a score, never only the number.
+- **Popularity never enters the synergy score.** Novelty is a separate re-ranking.
+- **Infinite combos are reported separately**, never added to the synergy score.
+- **Licence:** GPL-3.0 for the code, derived data and any deployed website. Card data comes from
+  Forge's card scripts, which are GPL-3.0. The project is non-commercial.
+
+## Scope
+
+- Seeds are commanders only (legendary creatures), one at a time.
+- Candidates are Commander-legal cards in the seed's colour identity.
+- Pairwise links, plus chains of up to three steps.
+- Out of scope for now: Backgrounds and planeswalker commanders, deck-level optimisation, combat,
+  priority, layers, replacement-effect ordering, power or win-rate prediction.
+
+## Pipeline
+
+1. **Parse** Forge scripts (`A:`, `T:`, `S:`, `R:`, `K:`, `SVar`) into trees, following
+   `Execute$` and `SubAbility$`. No semantics yet.
+2. **Lower** each node into the event model through the lowering table. Nodes with no entry are
+   logged as unknown; that log measures coverage.
+3. **Expand keywords** (`K:` lines) into listeners or macros. *(planned)*
+4. **Join metadata**: mana value, colour identity, types, legality. Production will use Scryfall
+   bulk data; the prototype approximates legality from Forge's `editions/` set lists (paper sets,
+   excluding joke and Arena-only sets, no banlist).
+5. **Fill gaps** for cards with unknown nodes: LLM output under a strict schema, checked against
+   Forge's `DeckHas` / `DeckNeeds` hints and flagged as lower confidence. *(planned)*
+6. **Index** event kind to producers and to listeners, so matching never scans all pairs. *(planned)*
+
+## The card model
+
+"Lowering" is meant in the compiler sense: translating Forge's high-level vocabulary
+(198 effect APIs, 139 trigger modes, 243 keywords, with meaning mostly in Java) into about a
+dozen primitive events that the propagator understands.
+
+- **Event**: `kind` (Cast, Damage, LoseLife, GainLife, Draw, Discard, Dies, Mill, PutCounter,
+  Token, Signal, Phase), `who` (you / opp / any), `amount` (fixed, player-chosen X, or inherited
+  "that much"), the card involved, `subtype` (e.g. counter type), and a probability `p` for
+  branches the card can't guarantee.
+- **Listener**: a trigger. It has a pattern, an optional `condition` checked when the trigger goes
+  on the stack (e.g. "if a player lost 4 or more life this turn"), and effects. It also records
+  whether it is optional, a per-turn limit, a payment, and whether it only watches its own card.
+- **Effect guards** *(planned)*: a condition checked when the effect resolves, which can read a
+  per-turn counter scoped to the listener itself. Example: Ms. Bumbleflower draws 2 only on the
+  ability's second resolution in a turn (`Count$ResolvedThisTurn` in Forge).
+- **Use**: one way a card does something (cast it, activate an ability, one of its triggers),
+  with its cost events, effect events, repeatability and mana.
+- **Modifier**: a static that changes other events (extra end step, damage doubling,
+  "triggers an additional time"). Modifiers are scored as amplifiers.
+
+Two hierarchies, kept separate:
+
+- **Macros (has-parts)**: a composite effect expands into primitives, e.g.
+  `Connive -> Draw 1, Discard 1, PutCounter(+1/+1) if nonland (p~0.6), Signal(Connives)`.
+  `Signal` keeps the named event so "whenever a creature connives" still matches.
+- **Taxonomy (is-a)**: damage to a player is a LoseLife; paying life is a LoseLife; discard is a
+  move from hand to graveyard; destroy, sacrifice and lethal damage lead to Dies.
+
+## Synergy algorithms
+
+1. **Direct matching in both directions**: the seed's listeners against candidates' producers,
+   and the seed's producers against candidates' listeners ("fed by seed").
+2. **Partial contribution** to numeric conditions: fulfilment = min(1, amount / threshold).
+3. **Bounded propagation**: for each candidate, play one use with the seed and the candidate's
+   listeners on the battlefield. Queue events, update per-turn counters, fire matching listeners,
+   then run a synthetic end step. This finds chains such as: a spell makes the seed gain 2 life,
+   a candidate turns that into 2 life lost by an opponent, and the total reaches the seed's
+   4-life threshold.
+4. **Amplifiers**: score a modifier as the change in the seed's payoff over probe turns (one
+   qualifying spell, and two, so effects that only matter once a condition is met get credit).
+5. **Loops (two-card combo checker)**: the propagator records a signature for each listener
+   firing (listener, event kind, player, amount). When the last p firings (p <= 8) repeat three
+   times, it is a loop: stop, measure the counter change per cycle, set growing counters to
+   infinity. Classification: `infinite` (all triggers mandatory), `optional` (a "may" lets you
+   stop), `bounded` (a per-turn limit, an "unless" payment or a cost each cycle). The outcome comes
+   from the per-cycle change: opponents lose, infinite life, draw your library. Candidates come from
+   2-cycles in the listener graph (A's effect triggers B, B's triggers A) and are confirmed by
+   propagation, first with the seed's typical turn as the starter. Step caps (depth 12, 96 events)
+   remain only as a safety net; hitting one sets `capped`.
+
+Later: three-card chains and three-card loops, from a breadth-limited walk of the link graph.
+
+## Scoring (synergy quotient, SQ)
+
+    link = payoff x fulfilment x reliability x repeatability x specificity x castability
+    SQ   = sum(link_i * 0.6^(i-1)), links sorted high to low, same kind and target merged first
+
+- **Payoff**: value of what the listener does (drawing a card is worth more than gaining life).
+- **Reliability**: probability the branch happens; player-chosen X is discounted.
+- **Repeatability**: one-shot spell, activated ability, trigger or static.
+- **Specificity**: IDF over candidates, log(N / count) / log(N) for that link pattern, so links
+  thousands of cards share count for little.
+- **Castability**: 1 / (1 + 0.12 * max(0, MV - 3)).
+- **Per-effect scores** *(planned)*: besides the overall SQ, one score per seed effect (each
+  listener and producer), same formula over that effect's links only. Plain cards that only match
+  a broad trigger (any 3-mana sorcery for a "cast a spell with MV 3 or more" commander) appear in
+  that effect's list and stay out of the overall SQ.
+- All weights are hand-set until tuned against the labelled evaluation set. Don't tune a weight to
+  fix one card's rank; record the case for evaluation instead.
+
+## Evaluation
+
+- Commander Spellbook combos: recall of partner cards in the top 100 per seed; loop outcomes map
+  onto its outcome terms ("infinite lifegain", "infinite life loss").
+- About 300 hand-labelled pairs over 10 commanders: precision at 20, rank correlation.
+- Agreement with Forge's `DeckHas` / `DeckNeeds` hints as a lowering sanity check.
+- Human review of the top 20 low-popularity picks per seed; more than about 20% nonsense means a
+  factor is wrong.
+- Coverage (share of cards with no unknown nodes), tracked per Forge commit.
+
+## Working on the code
+
+Layout:
+
+    forge.py       script parser, Card metadata (MV, colour identity), approximate legal pool
+    lowering.py    Event, Listener, Use, Modifier; card_matches(); the lowering tables
+    engine.py      run() propagator with loop detection, link builders, synergy_quotient()
+    combos.py      loop candidates from the listener graph, confirmed by propagation
+    main.py        CLI: coverage report, ranking, loops, traces
+    test_loops.py  loop-detection regression tests
+
+Conventions:
+
+- Type hints everywhere; dataclasses for the model; keep modules small and functions pure where
+  possible.
+- Copy events with `dataclasses.replace`, never by calling the constructor field by field: that
+  silently drops fields added later.
+- Every lowering change comes with a test that lowers two or three real card scripts and asserts
+  the exact events.
+
+Procedures live in `.claude/skills/`:
+
+- `add-lowering-entry`: add or fix a translation for a Forge effect, trigger mode, keyword or cost.
+- `explain-card-ranking`: explain why a card ranks where it does, or why it is missing.
+- `ranking-regression-check`: compare rankings and loops before and after a change; run it before
+  merging any change to lowering, matching, propagation or scoring.
+
+Reference results for Y'shtola, Night's Blessed (smoke test after changing scoring or lowering):
+Vito, Thorn of the Dusk Rose #1, Sanguine Bond #3, Staff of Compleation #4, Y'shtola Rhul #16,
+Griselbrand #26. Loops: 21 (18 infinite, 3 bounded), including Vito + Exquisite Blood and
+Sanguine Bond + Exquisite Blood. Add reference results for more commanders as the panel grows.
+
+## Forge facts
+
+- Scripts: `forge-gui/res/cardsfolder/<letter>/<name>.txt`; sets: `forge-gui/res/editions/`;
+  effect classes: `forge-game/src/main/java/forge/game/ability/effects/`. Pin a Forge commit per
+  release and diff its API and trigger lists to find new entries.
+- 48 effect classes fire triggers from Java; others call shared routines that fire `Drawn`,
+  `Discarded` and similar. Scripts never show these side effects.
+- `ChangeZone` is overloaded: `Origin$` / `Destination$` decide enters, dies, bounce, exile, tutor.
+- `Effect` and `DelayedTrigger` wrap other triggers and statics: recurse into them.
+- Costs are events: `PayLife<X>`, `Discard<...>`, `Sac<...>`.
+- Amounts: `Count$xPaid` is player-chosen X; `TriggerCount$...Amount` / `Triggered...Amount`
+  means "that much" and inherits the triggering event's amount.
+- Per-ability counters: `Count$ResolvedThisTurn` with `ConditionCheckSVar` / `ConditionSVarCompare`.
+- `ALTERNATE` separates card faces. Only the front face's abilities are modelled so far; back faces
+  count for colour identity.
+- Forge's AI hints: `DeckHas` (~7.6k cards), `DeckHints`, `DeckNeeds`, `SVar:BuffedBy`.
+- Coverage by table size: the top 20 APIs and trigger modes cover 67% of cards, 40 cover 83%,
+  60 cover 90%, 100 cover 97%.
+
+## Known pitfalls
+
+- Unknown filter properties match optimistically for candidates, but must fail (strict mode) when
+  the seed itself has to satisfy a filter, e.g. as a damage source. Otherwise effects restricted
+  to sources the parser can't check flood the results: Kuja's "Wizards you control" damage bonus
+  was assumed to apply to Y'shtola (a Cat Warlock) and ranked in her top 10.
+- `CombatDamage$ True` triggers are never fed by noncombat damage.
+- Damage listeners whose `ValidTarget$` is a card, not a player, aren't tracked yet.
+- Counts that can't be evaluated statically default to 1; player-chosen X defaults to 4 with a
+  0.7 reliability discount.
+- Sub-effect conditions (`ConditionCheckSVar` on an SVar) are ignored until guards are built, so
+  guarded effects are over-credited.
+- Counter triggers need the counter type (`CounterType$`) and whether they watch their own card
+  (`ValidCard$ Card.Self`). Without both, the loop checker reports false infinite combos.
+- `Number$ N` ("your second card each turn") and `CounterAmount$` ("the tenth counter") mean the
+  trigger fires once: model it with `limit=1`.
+
+## Roadmap
+
+1. **Lowering table** to about 60 entries (next: `Attacks`, non-self `ChangesZone`), keywords as
+   macros, costs, nested `Effect`. Gate: 90% of cards lowered.
+2. **Matching engine** on Postgres indexes, propagator for any seed, effect guards, two-way
+   matching. Gate: Commander Spellbook partners recalled.
+3. **Scoring and evaluation**: labelled set, weight tuning, per-effect scores, novelty review.
+   Gate: agreed precision at 20.
+4. **Gap fill and search**: LLM gap filling with a review queue; search API and UI with a novelty
+   slider.
+
+Later: three-card chains and loops, whole-deck scoring, Forge simulation to re-rank the top 50.

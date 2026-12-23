@@ -1,0 +1,159 @@
+Seed: Y'shtola, Night's Blessed  identity=BUW
+  L0: Phase      waits for Phase if max_life_lost >= 4 -> Draw you 1
+  L1: SpellCast  waits for Cast [Card.nonCreature+cmcGE3] -> Damage opp 2 (each), GainLife you 2
+
+Legal-ish pool: 32,197 cards; 18,951 in seed identity
+Fully lowered by this prototype's table: 81.4%
+Noncreature spells with MV>=3 in pool: 7,783 (24.2%)
+Most common unlowered APIs/modes: T:Attacks 1470, T:ChangesZone 1441, TargetOnly 377, T:AttackersDeclared 220, RemoveCounter 180, T:Blocks 125, T:AttackerBlocked 122, T:TurnFaceUp 121, T:Taps 115, AlterAttribute 114, T:ChangesZoneAll 113, T:BecomesTarget 111
+
+Candidates with at least one link: 6,041
+Link-pattern frequency: contributes:L0 5476, triggers:L1 4881, shares-trigger:Cast 445, meets:L0 188, fed-by-seed:LifeGained 68, fed-by-seed:LifeLost 5, fed-by-seed:DamageDone 2, fed-by-seed:DamageDoneOnce 1, fed-by-seed:LifeLostAll 1, amplifies:ExtraPhase 1
+
+Top 40:
+  1.  0.94  Vito, Thorn of the Dusk Rose  (MV 3)
+          fed-by-seed    0.94  seed's GainLife feeds “Whenever you gain life, target opponent loses that…”; that loops back and adds 1.00 seed payoff
+  2.  0.84  Enduring Tenacity  (MV 4)
+          fed-by-seed    0.84  seed's GainLife feeds “Whenever you gain life, target opponent loses that…”; that loops back and adds 1.00 seed payoff
+  3.  0.80  Sanguine Bond  (MV 5)
+          fed-by-seed    0.76  seed's GainLife feeds “Whenever you gain life, target opponent loses that…”; that loops back and adds 1.00 seed payoff
+          triggers       0.05  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+  4.  0.75  Staff of Compleation  (MV 3)
+          meets          0.65  activate: Draw a card.: max life lost reaches 4/4
+          contributes    0.13  activate: Proliferate.: max life lost reaches 3/4
+  5.  0.70  Glass-Cast Heart  (MV 3)
+          meets          0.65  activate: Each opponent loses 13 life and you gain 13 life.: max life lost reaches 13/4
+          triggers       0.06  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+  6.  0.70  Talon of Pain  (MV 4)
+          meets          0.45  activate: It deals X damage to any target.: max life lost reaches 4/4 (X chosen)
+          fed-by-seed    0.36  seed's Damage feeds “Whenever a source you control other than CARDNAME …”
+  7.  0.70  Apple of Eden, Isu Relic  (MV 4)
+          meets          0.65  activate: Look at target opponent's hand and exile those cards face down. You ma: max life lost reaches 4/4
+          triggers       0.06  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+  8.  0.69  Bolas's Citadel  (MV 6)
+          meets          0.65  activate: Each opponent loses 10 life.: max life lost reaches 10/4
+          triggers       0.05  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+  9.  0.65  Bubbling Cauldron  (MV 2)
+          meets          0.65  activate: Each opponent loses 4 life. You gain life equal to the life lost this : max life lost reaches 4/4
+ 10.  0.65  The Filigree Sylex  (MV 2)
+          meets          0.65  activate: It deals 10 damage to any target.: max life lost reaches 10/4
+ 11.  0.65  Vona, Butcher of Magan  (MV 5)
+          meets          0.65  activate: Destroy target nonland permanent. Activate only during your turn.: max life lost reaches 7/4
+ 12.  0.65  Numai Outcast  (MV 4)
+          meets          0.65  activate: Regenerate CARDNAME.: max life lost reaches 5/4
+ 13.  0.64  Defiant Bloodlord  (MV 7)
+          fed-by-seed    0.64  seed's GainLife feeds “Whenever you gain life, target opponent loses that…”; that loops back and adds 1.00 seed payoff
+ 14.  0.63  Dawn of Hope  (MV 2)
+          fed-by-seed    0.63  seed's GainLife feeds “Whenever you gain life, you may pay {2}. If you do…”
+ 15.  0.61  Well of Lost Dreams  (MV 4)
+          fed-by-seed    0.56  seed's GainLife feeds “Whenever you gain life, you may pay {X}, where X i…”
+          triggers       0.06  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 16.  0.59  Y'shtola Rhul  (MV 6)
+          amplifies      0.59  adds an extra End of Turn → seed payoff +0.50 per qualifying turn
+ 17.  0.59  Oloro, Ageless Ascetic  (MV 6)
+          fed-by-seed    0.58  seed's GainLife feeds “Whenever you gain life, you may pay {1}. If you do…”
+          contributes    0.02  trigger: Whenever you gain life, you may pay {1}. If you do, draw a card and ea: max life lost reaches 1/4
+ 18.  0.58  Molten-Tail Masticore  (MV 4)
+          meets          0.58  activate: CARDNAME deals 4 damage to any target.: max life lost reaches 4/4
+ 19.  0.56  Aetherflux Reservoir  (MV 4)
+          meets          0.51  activate: CARDNAME deals 50 damage to any target.: max life lost reaches 50/4
+          triggers       0.06  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 20.  0.56  Volrath's Dungeon  (MV 4)
+          meets          0.51  activate: Destroy CARDNAME. Any player may activate this ability but only during: max life lost reaches 5/4
+          triggers       0.06  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 21.  0.56  Sorin the Mirthless  (MV 4)
+          meets          0.51  activate: CARDNAME deals 13 damage to any target. You gain 13 life.: max life lost reaches 13/4
+          triggers       0.06  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 22.  0.56  Aether Storm  (MV 4)
+          meets          0.51  activate: Destroy CARDNAME. It can't be regenerated. Any player may activate thi: max life lost reaches 4/4
+          triggers       0.06  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 23.  0.52  Ill-Gotten Inheritance  (MV 4)
+          meets          0.48  activate: It deals 4 damage to target opponent and you gain 4 life.: max life lost reaches 4/4
+          triggers       0.06  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 24.  0.51  Marrow Bats  (MV 5)
+          meets          0.51  activate: Regenerate CARDNAME.: max life lost reaches 4/4
+ 25.  0.51  Phyrexian Colossus  (MV 7)
+          meets          0.51  activate: Untap this creature.: max life lost reaches 8/4
+ 26.  0.51  Griselbrand  (MV 8)
+          meets          0.51  activate: Draw seven cards.: max life lost reaches 7/4
+ 27.  0.51  Adanto Vanguard  (MV 2)
+          meets          0.51  activate: CARDNAME gains indestructible until end of turn. (Damage and effects t: max life lost reaches 4/4
+ 28.  0.50  Marina Vendrell's Grimoire  (MV 6)
+          fed-by-seed    0.46  seed's GainLife feeds “Whenever you gain life, draw that many cards.…”
+          triggers       0.05  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 29.  0.50  Lich's Mastery  (MV 6)
+          fed-by-seed    0.46  seed's GainLife feeds “Whenever you gain life, draw that many cards.…”
+          triggers       0.05  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 30.  0.49  Tinybones, Trinket Thief  (MV 2)
+          meets          0.48  activate: Each opponent with no cards in hand loses 10 life.: max life lost reaches 10/4
+          contributes    0.02  trigger: At the beginning of each end step, if an opponent discarded a card thi: max life lost reaches 1/4
+ 31.  0.49  Niv-Mizzet, Ghost Counsel  (MV 6)
+          fed-by-seed    0.46  seed's GainLife feeds “Whenever you gain life, you may pay that much life…”
+          contributes    0.04  activate: Each opponent loses 1 life and you gain 1 life.: max life lost reaches 1/4
+ 32.  0.47  Hela, Mistress of Darkness  (MV 6)
+          fed-by-seed    0.47  seed's Damage feeds “Whenever a player loses life during your turn, you…”
+ 33.  0.45  Banshee  (MV 4)
+          meets          0.45  activate: CARDNAME deals half X damage, rounded down, to any target, and half X : max life lost reaches 4/4 (X chosen)
+ 34.  0.45  Krumar Initiate  (MV 2)
+          meets          0.45  activate: This creature endures X. Activate only as a sorcery. (Put X +1/+1 coun: max life lost reaches 4/4 (X chosen)
+ 35.  0.45  Necron Overlord  (MV 4)
+          meets          0.45  activate: Target opponent loses X life.: max life lost reaches 4/4 (X chosen)
+ 36.  0.44  Cat Collector  (MV 3)
+          fed-by-seed    0.44  seed's GainLife feeds “Whenever you gain life for the first time during e…”
+ 37.  0.44  Aladdin's Ring  (MV 8)
+          meets          0.41  activate: CARDNAME deals 4 damage to any target.: max life lost reaches 4/4
+          triggers       0.04  cast fires “Whenever you cast a noncreature spell with mana value 3…”
+ 38.  0.42  Drogskol Reaver  (MV 7)
+          fed-by-seed    0.42  seed's GainLife feeds “Whenever you gain life, draw a card.…”
+ 39.  0.41  Blight Keeper  (MV 1)
+          meets          0.41  activate: Target opponent loses 4 life and you gain 4 life.: max life lost reaches 4/4
+ 40.  0.39  Attended Healer  (MV 4)
+          fed-by-seed    0.39  seed's GainLife feeds “Whenever you gain life for the first time each tur…”
+
+Checks:
+  Toxic Deluge                 rank 173  SQ 0.26
+  Aladdin's Ring               rank 37  SQ 0.44
+  Y'shtola Rhul                rank 16  SQ 0.59
+  Sanguine Bond                rank 3  SQ 0.80
+  Exquisite Blood              rank 260  SQ 0.15
+  Lightning Bolt               rank -  SQ 0.00  (outside identity/pool)
+  Sign in Blood                rank 5326  SQ 0.04
+  Torbran, Thane of Red Fell   rank -  SQ 0.00  (outside identity/pool)
+
+Trace: Toxic Deluge
+  Cast Toxic Deluge 1
+  LoseLife you X (paid as a cost)
+    Damage opp 2 (each)
+    GainLife you 2
+  End step 1
+    Y'shtola, Night's Blessed: At the beginning of each end step, if a player lost 4 or mor
+
+Trace: Y'shtola Rhul
+  Cast (any noncreature spell, MV 3) 1
+    Damage opp 2 (each)
+    GainLife you 2
+  End step 1
+  End step 2
+
+Loops among two pool cards: 21 (18 infinite, 3 bounded); 20 started by Y'shtola, Night's Blessed's own turn
+  Bloodthirsty Conqueror + Starscape Cleric                  infinite  opponents lose the game, infinite life  [seed starts it]
+  Exquisite Blood + Starscape Cleric                         infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + Marauding Blight-Priest           infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + Vito, Thorn of the Dusk Rose      infinite  opponents lose the game, infinite life  [seed starts it]
+  Marauding Blight-Priest + Exquisite Blood                  infinite  opponents lose the game, infinite life  [seed starts it]
+  Vito, Thorn of the Dusk Rose + Exquisite Blood             infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + South Wind Avatar                 infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + Enduring Tenacity                 infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + Cliffhaven Vampire                infinite  opponents lose the game, infinite life  [seed starts it]
+  Cliffhaven Vampire + Exquisite Blood                       infinite  opponents lose the game, infinite life  [seed starts it]
+  Exquisite Blood + South Wind Avatar                        infinite  opponents lose the game, infinite life  [seed starts it]
+  Exquisite Blood + Enduring Tenacity                        infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + Epicure of Blood                  infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + Sanguine Bond                     infinite  opponents lose the game, infinite life  [seed starts it]
+  Epicure of Blood + Exquisite Blood                         infinite  opponents lose the game, infinite life  [seed starts it]
+  Exquisite Blood + Sanguine Bond                            infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + Defiant Bloodlord                 infinite  opponents lose the game, infinite life  [seed starts it]
+  Exquisite Blood + Defiant Bloodlord                        infinite  opponents lose the game, infinite life  [seed starts it]
+  Bloodthirsty Conqueror + Oloro, Ageless Ascetic            bounded   opponents lose the game, infinite life, draw your library  [seed starts it]
+  Oloro, Ageless Ascetic + Exquisite Blood                   bounded   opponents lose the game, infinite life, draw your library  [seed starts it]
+  Animation Module + Rosie Cotton of South Lane              bounded   repeats with no tracked effect
