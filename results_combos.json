@@ -1,83 +1,7 @@
 [
  {
   "cards": [
-   "Bloodthirsty Conqueror",
-   "Starscape Cleric"
-  ],
-  "kind": "infinite",
-  "outcome": "opponents lose the game, infinite life",
-  "started_by_seed": true,
-  "cycle": [
-   "Bloodthirsty Conqueror: LoseLife opp 1",
-   "Bloodthirsty Conqueror: LoseLife opp 1",
-   "Starscape Cleric: GainLife you 1",
-   "Starscape Cleric: GainLife you 1"
-  ],
-  "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
-  }
- },
- {
-  "cards": [
-   "Exquisite Blood",
-   "Starscape Cleric"
-  ],
-  "kind": "infinite",
-  "outcome": "opponents lose the game, infinite life",
-  "started_by_seed": true,
-  "cycle": [
-   "Exquisite Blood: LoseLife opp 1",
-   "Exquisite Blood: LoseLife opp 1",
-   "Starscape Cleric: GainLife you 1",
-   "Starscape Cleric: GainLife you 1"
-  ],
-  "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
-  }
- },
- {
-  "cards": [
-   "Bloodthirsty Conqueror",
-   "Marauding Blight-Priest"
-  ],
-  "kind": "infinite",
-  "outcome": "opponents lose the game, infinite life",
-  "started_by_seed": true,
-  "cycle": [
-   "Bloodthirsty Conqueror: LoseLife opp 1",
-   "Bloodthirsty Conqueror: LoseLife opp 1",
-   "Marauding Blight-Priest: GainLife you 1",
-   "Marauding Blight-Priest: GainLife you 1"
-  ],
-  "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
-  }
- },
- {
-  "cards": [
-   "Bloodthirsty Conqueror",
-   "Vito, Thorn of the Dusk Rose"
-  ],
-  "kind": "infinite",
-  "outcome": "opponents lose the game, infinite life",
-  "started_by_seed": true,
-  "cycle": [
-   "Vito, Thorn of the Dusk Rose: GainLife you 2",
-   "Vito, Thorn of the Dusk Rose: GainLife you 2",
-   "Bloodthirsty Conqueror: LoseLife opp 2",
-   "Bloodthirsty Conqueror: LoseLife opp 2"
-  ],
-  "delta_per_cycle": {
-   "you_life_gained": 4.0,
-   "opp_life_lost": 4.0
-  }
- },
- {
-  "cards": [
-   "Marauding Blight-Priest",
+   "Starscape Cleric",
    "Exquisite Blood"
   ],
   "kind": "infinite",
@@ -86,12 +10,31 @@
   "cycle": [
    "Exquisite Blood: LoseLife opp 1",
    "Exquisite Blood: LoseLife opp 1",
-   "Marauding Blight-Priest: GainLife you 1",
-   "Marauding Blight-Priest: GainLife you 1"
+   "Starscape Cleric: GainLife you 1",
+   "Starscape Cleric: GainLife you 1"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
+  }
+ },
+ {
+  "cards": [
+   "Starscape Cleric",
+   "Bloodthirsty Conqueror"
+  ],
+  "kind": "infinite",
+  "outcome": "opponents lose the game, infinite life",
+  "started_by_seed": true,
+  "cycle": [
+   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Starscape Cleric: GainLife you 1",
+   "Starscape Cleric: GainLife you 1"
+  ],
+  "delta_per_cycle": {
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
   }
  },
  {
@@ -109,14 +52,90 @@
    "Exquisite Blood: LoseLife opp 2"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 4.0,
-   "opp_life_lost": 4.0
+   "opp_life_lost": 4.0,
+   "you_life_gained": 4.0
   }
  },
  {
   "cards": [
-   "Bloodthirsty Conqueror",
-   "South Wind Avatar"
+   "Vito, Thorn of the Dusk Rose",
+   "Bloodthirsty Conqueror"
+  ],
+  "kind": "infinite",
+  "outcome": "opponents lose the game, infinite life",
+  "started_by_seed": true,
+  "cycle": [
+   "Vito, Thorn of the Dusk Rose: GainLife you 2",
+   "Vito, Thorn of the Dusk Rose: GainLife you 2",
+   "Bloodthirsty Conqueror: LoseLife opp 2",
+   "Bloodthirsty Conqueror: LoseLife opp 2"
+  ],
+  "delta_per_cycle": {
+   "opp_life_lost": 4.0,
+   "you_life_gained": 4.0
+  }
+ },
+ {
+  "cards": [
+   "Marauding Blight-Priest",
+   "Exquisite Blood"
+  ],
+  "kind": "infinite",
+  "outcome": "opponents lose the game, infinite life",
+  "started_by_seed": true,
+  "cycle": [
+   "Exquisite Blood: LoseLife opp 1",
+   "Exquisite Blood: LoseLife opp 1",
+   "Marauding Blight-Priest: GainLife you 1",
+   "Marauding Blight-Priest: GainLife you 1"
+  ],
+  "delta_per_cycle": {
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
+  }
+ },
+ {
+  "cards": [
+   "Marauding Blight-Priest",
+   "Bloodthirsty Conqueror"
+  ],
+  "kind": "infinite",
+  "outcome": "opponents lose the game, infinite life",
+  "started_by_seed": true,
+  "cycle": [
+   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Marauding Blight-Priest: GainLife you 1",
+   "Marauding Blight-Priest: GainLife you 1"
+  ],
+  "delta_per_cycle": {
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
+  }
+ },
+ {
+  "cards": [
+   "South Wind Avatar",
+   "Exquisite Blood"
+  ],
+  "kind": "infinite",
+  "outcome": "opponents lose the game, infinite life",
+  "started_by_seed": true,
+  "cycle": [
+   "Exquisite Blood: LoseLife opp 1",
+   "Exquisite Blood: LoseLife opp 1",
+   "South Wind Avatar: GainLife you 1",
+   "South Wind Avatar: GainLife you 1"
+  ],
+  "delta_per_cycle": {
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
+  }
+ },
+ {
+  "cards": [
+   "South Wind Avatar",
+   "Bloodthirsty Conqueror"
   ],
   "kind": "infinite",
   "outcome": "opponents lose the game, infinite life",
@@ -128,46 +147,8 @@
    "South Wind Avatar: GainLife you 1"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
-  }
- },
- {
-  "cards": [
-   "Bloodthirsty Conqueror",
-   "Enduring Tenacity"
-  ],
-  "kind": "infinite",
-  "outcome": "opponents lose the game, infinite life",
-  "started_by_seed": true,
-  "cycle": [
-   "Enduring Tenacity: GainLife you 2",
-   "Enduring Tenacity: GainLife you 2",
-   "Bloodthirsty Conqueror: LoseLife opp 2",
-   "Bloodthirsty Conqueror: LoseLife opp 2"
-  ],
-  "delta_per_cycle": {
-   "you_life_gained": 4.0,
-   "opp_life_lost": 4.0
-  }
- },
- {
-  "cards": [
-   "Bloodthirsty Conqueror",
-   "Cliffhaven Vampire"
-  ],
-  "kind": "infinite",
-  "outcome": "opponents lose the game, infinite life",
-  "started_by_seed": true,
-  "cycle": [
-   "Bloodthirsty Conqueror: LoseLife opp 1",
-   "Bloodthirsty Conqueror: LoseLife opp 1",
-   "Cliffhaven Vampire: GainLife you 1",
-   "Cliffhaven Vampire: GainLife you 1"
-  ],
-  "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
   }
  },
  {
@@ -185,27 +166,27 @@
    "Cliffhaven Vampire: GainLife you 1"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
   }
  },
  {
   "cards": [
-   "Exquisite Blood",
-   "South Wind Avatar"
+   "Cliffhaven Vampire",
+   "Bloodthirsty Conqueror"
   ],
   "kind": "infinite",
   "outcome": "opponents lose the game, infinite life",
   "started_by_seed": true,
   "cycle": [
-   "Exquisite Blood: LoseLife opp 1",
-   "Exquisite Blood: LoseLife opp 1",
-   "South Wind Avatar: GainLife you 1",
-   "South Wind Avatar: GainLife you 1"
+   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Cliffhaven Vampire: GainLife you 1",
+   "Cliffhaven Vampire: GainLife you 1"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
   }
  },
  {
@@ -223,90 +204,128 @@
    "Exquisite Blood: LoseLife opp 2"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 4.0,
-   "opp_life_lost": 4.0
+   "opp_life_lost": 4.0,
+   "you_life_gained": 4.0
   }
  },
  {
   "cards": [
-   "Bloodthirsty Conqueror",
+   "Enduring Tenacity",
+   "Bloodthirsty Conqueror"
+  ],
+  "kind": "infinite",
+  "outcome": "opponents lose the game, infinite life",
+  "started_by_seed": true,
+  "cycle": [
+   "Enduring Tenacity: GainLife you 2",
+   "Enduring Tenacity: GainLife you 2",
+   "Bloodthirsty Conqueror: LoseLife opp 2",
+   "Bloodthirsty Conqueror: LoseLife opp 2"
+  ],
+  "delta_per_cycle": {
+   "opp_life_lost": 4.0,
+   "you_life_gained": 4.0
+  }
+ },
+ {
+  "cards": [
+   "Sanguine Bond",
+   "Exquisite Blood"
+  ],
+  "kind": "infinite",
+  "outcome": "opponents lose the game, infinite life",
+  "started_by_seed": true,
+  "cycle": [
+   "Sanguine Bond: GainLife you 2",
+   "Sanguine Bond: GainLife you 2",
+   "Exquisite Blood: LoseLife opp 2",
+   "Exquisite Blood: LoseLife opp 2"
+  ],
+  "delta_per_cycle": {
+   "opp_life_lost": 4.0,
+   "you_life_gained": 4.0
+  }
+ },
+ {
+  "cards": [
+   "Sanguine Bond",
+   "Bloodthirsty Conqueror"
+  ],
+  "kind": "infinite",
+  "outcome": "opponents lose the game, infinite life",
+  "started_by_seed": true,
+  "cycle": [
+   "Sanguine Bond: GainLife you 2",
+   "Sanguine Bond: GainLife you 2",
+   "Bloodthirsty Conqueror: LoseLife opp 2",
+   "Bloodthirsty Conqueror: LoseLife opp 2"
+  ],
+  "delta_per_cycle": {
+   "opp_life_lost": 4.0,
+   "you_life_gained": 4.0
+  }
+ },
+ {
+  "cards": [
+   "Exquisite Blood",
    "Epicure of Blood"
   ],
   "kind": "infinite",
   "outcome": "opponents lose the game, infinite life",
   "started_by_seed": true,
   "cycle": [
-   "Bloodthirsty Conqueror: LoseLife opp 1",
-   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Exquisite Blood: LoseLife opp 1",
+   "Exquisite Blood: LoseLife opp 1",
    "Epicure of Blood: GainLife you 1",
    "Epicure of Blood: GainLife you 1"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
-  }
- },
- {
-  "cards": [
-   "Bloodthirsty Conqueror",
-   "Sanguine Bond"
-  ],
-  "kind": "infinite",
-  "outcome": "opponents lose the game, infinite life",
-  "started_by_seed": true,
-  "cycle": [
-   "Sanguine Bond: GainLife you 2",
-   "Sanguine Bond: GainLife you 2",
-   "Bloodthirsty Conqueror: LoseLife opp 2",
-   "Bloodthirsty Conqueror: LoseLife opp 2"
-  ],
-  "delta_per_cycle": {
-   "you_life_gained": 4.0,
-   "opp_life_lost": 4.0
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
   }
  },
  {
   "cards": [
    "Epicure of Blood",
-   "Exquisite Blood"
+   "Bloodthirsty Conqueror"
   ],
   "kind": "infinite",
   "outcome": "opponents lose the game, infinite life",
   "started_by_seed": true,
   "cycle": [
-   "Exquisite Blood: LoseLife opp 1",
-   "Exquisite Blood: LoseLife opp 1",
+   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Bloodthirsty Conqueror: LoseLife opp 1",
    "Epicure of Blood: GainLife you 1",
    "Epicure of Blood: GainLife you 1"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
+   "opp_life_lost": 2.0,
+   "you_life_gained": 2.0
   }
  },
  {
   "cards": [
    "Exquisite Blood",
-   "Sanguine Bond"
+   "Defiant Bloodlord"
   ],
   "kind": "infinite",
   "outcome": "opponents lose the game, infinite life",
   "started_by_seed": true,
   "cycle": [
-   "Sanguine Bond: GainLife you 2",
-   "Sanguine Bond: GainLife you 2",
+   "Defiant Bloodlord: GainLife you 2",
+   "Defiant Bloodlord: GainLife you 2",
    "Exquisite Blood: LoseLife opp 2",
    "Exquisite Blood: LoseLife opp 2"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 4.0,
-   "opp_life_lost": 4.0
+   "opp_life_lost": 4.0,
+   "you_life_gained": 4.0
   }
  },
  {
   "cards": [
-   "Bloodthirsty Conqueror",
-   "Defiant Bloodlord"
+   "Defiant Bloodlord",
+   "Bloodthirsty Conqueror"
   ],
   "kind": "infinite",
   "outcome": "opponents lose the game, infinite life",
@@ -318,80 +337,61 @@
    "Bloodthirsty Conqueror: LoseLife opp 2"
   ],
   "delta_per_cycle": {
-   "you_life_gained": 4.0,
-   "opp_life_lost": 4.0
+   "opp_life_lost": 4.0,
+   "you_life_gained": 4.0
   }
  },
  {
   "cards": [
    "Exquisite Blood",
-   "Defiant Bloodlord"
-  ],
-  "kind": "infinite",
-  "outcome": "opponents lose the game, infinite life",
-  "started_by_seed": true,
-  "cycle": [
-   "Defiant Bloodlord: GainLife you 2",
-   "Defiant Bloodlord: GainLife you 2",
-   "Exquisite Blood: LoseLife opp 2",
-   "Exquisite Blood: LoseLife opp 2"
-  ],
-  "delta_per_cycle": {
-   "you_life_gained": 4.0,
-   "opp_life_lost": 4.0
-  }
- },
- {
-  "cards": [
-   "Bloodthirsty Conqueror",
    "Oloro, Ageless Ascetic"
   ],
   "kind": "bounded",
   "outcome": "opponents lose the game, infinite life, draw your library",
   "started_by_seed": true,
   "cycle": [
-   "Bloodthirsty Conqueror: LoseLife opp 1",
-   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Exquisite Blood: LoseLife opp 1",
+   "Exquisite Blood: LoseLife opp 1",
    "Oloro, Ageless Ascetic: GainLife you 1",
    "Oloro, Ageless Ascetic: GainLife you 1"
   ],
   "delta_per_cycle": {
+   "opp_life_lost": 2.0,
    "cards_drawn": 2.0,
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
+   "you_life_gained": 2.0
   }
  },
  {
   "cards": [
    "Oloro, Ageless Ascetic",
-   "Exquisite Blood"
+   "Bloodthirsty Conqueror"
   ],
   "kind": "bounded",
   "outcome": "opponents lose the game, infinite life, draw your library",
   "started_by_seed": true,
   "cycle": [
-   "Exquisite Blood: LoseLife opp 1",
-   "Exquisite Blood: LoseLife opp 1",
+   "Bloodthirsty Conqueror: LoseLife opp 1",
+   "Bloodthirsty Conqueror: LoseLife opp 1",
    "Oloro, Ageless Ascetic: GainLife you 1",
    "Oloro, Ageless Ascetic: GainLife you 1"
   ],
   "delta_per_cycle": {
+   "opp_life_lost": 2.0,
    "cards_drawn": 2.0,
-   "you_life_gained": 2.0,
-   "opp_life_lost": 2.0
+   "you_life_gained": 2.0
   }
  },
  {
   "cards": [
-   "Animation Module",
-   "Rosie Cotton of South Lane"
+   "Rosie Cotton of South Lane",
+   "Animation Module"
   ],
   "kind": "bounded",
   "outcome": "repeats with no tracked effect",
   "started_by_seed": false,
   "cycle": [
-   "Rosie Cotton of South Lane: Token you 1",
-   "Animation Module: PutCounter you 1"
+   "Animation Module: PutCounter you 1",
+   "Rosie Cotton of South Lane: Token you 1"
   ],
   "delta_per_cycle": {}
  }
