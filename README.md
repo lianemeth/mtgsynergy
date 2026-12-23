@@ -39,12 +39,13 @@ The same `DATABASE_CONNECTION` works on the host and in the container; `DATABASE
 - `forge.py`    – script parser, card metadata (MV, colour identity), approximate legal pool from Forge set lists
 - `lowering.py` – the lowering tables (with listener limits, optionality, counter types): 21 effect APIs, 66 neutral APIs, 17 trigger modes, cost parsing, filters
 - `engine.py`   – propagator (`run`), link builders, synergy quotient
+- `turn.py`     – the typical turn of a commander, derived from its own triggers
 - `combos.py`   – loop (infinite combo) search: listener-graph 2-cycles, confirmed by propagation
-- `dataset.py`  – the lowered seed, candidate pool and coverage for one run, built from files
-- `db/`         – PostgreSQL storage: migrations, incremental importer, loader
+- `dataset.py`  – the lowered seed, candidate pool and coverage for one run
+- `db/`         – PostgreSQL storage: SQLAlchemy models, migrations, incremental importer
 - `main.py`     – CLI, coverage report, ranking, loops, traces
-- `test_loops.py` – loop regression tests: `python -m pytest test_loops.py -q`
-- `test_db.py`  – database tests (need `DATABASE_URL` or `DATABASE_CONNECTION`)
+- `tests/unit/` – unit tests: `python -m pytest tests/unit -q`
+- `tests/integration/` – loop, import and schema tests (need `FORGE_RES`, and `DATABASE_URL` or `DATABASE_CONNECTION`)
 - `yshtola_run.txt`, `results.json`, `results_combos.json` – output for Y'shtola, Night's Blessed
 
 ## Known limits

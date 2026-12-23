@@ -16,6 +16,7 @@ CARD_TYPES = {"Artifact", "Battle", "Creature", "Enchantment", "Instant", "Kindr
 NON_DECK_TYPES = {"Scheme", "Plane", "Phenomenon", "Vanguard", "Conspiracy", "Dungeon",
                   "Attraction", "Contraption", "Emblem"}
 COLOR_LETTERS = set("WUBRG")
+REBALANCED_PREFIX = "A-"          # Forge's name prefix for Arena's digital-only rebalanced cards
 
 
 def params(body: str) -> dict[str, str]:
@@ -83,6 +84,21 @@ class Card:
     @property
     def is_spell(self) -> bool:
         return bool(self.card_types) and "Land" not in self.card_types
+
+    @property
+    def is_deck_card(self) -> bool:
+        """False for schemes, planes, dungeons and other cards that never go in a deck."""
+        return not set(self.types) & NON_DECK_TYPES
+
+    @property
+    def is_rebalanced(self) -> bool:
+        return self.name.startswith(REBALANCED_PREFIX)
+
+    @staticmethod
+    def works_on_battlefield(trigger: dict[str, str]) -> bool:
+        """False for triggers that only work from another zone, such as the command zone."""
+        zones = trigger.get("TriggerZones")
+        return zones is None or "Battlefield" in zones.split(",")
 
     def svar_chain(self, name: str | None, depth: int = 0) -> list[dict]:
         """Follow an SVar and its SubAbility$ links into a flat list of effect nodes."""

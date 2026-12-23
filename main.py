@@ -1,46 +1,82 @@
-"""Rank synergy partners for a seed card using Forge scripts.
+"""Rank synergy partners for a commander.
 
-usage: python main.py "Y'shtola, Night's Blessed" [--forge PATH | --db] [--top N] [--json OUT]
+usage: python main.py "<commander>" [--forge PATH | --db] [--top N] [--json OUT]
+                      [--show CARD ...] [--trace CARD ...]
 
---db reads the latest snapshot written by `python -m db.importer` instead of parsing files.
+Cards come from Forge's scripts, or with --db from the latest snapshot that
+`python -m db.importer` wrote. Both give the same results.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
 from collections import Counter
 
 from combos import find_combos
-from dataset import Dataset, from_files
+from dataset import Dataset
 from engine import (links_fed_by_seed, links_for_modifier, links_for_use, run,
                     synergy_quotient)
-
-CHECKS = ["Toxic Deluge", "Aladdin's Ring", "Y'shtola Rhul", "Sanguine Bond", "Exquisite Blood",
-          "Lightning Bolt", "Sign in Blood", "Torbran, Thane of Red Fell"]
-TRACES = ["Toxic Deluge", "Y'shtola Rhul"]
+from lowering import Listener, LoweredCard, card_matches
+from turn import TypicalTurn
 
 
-def load_dataset(a: argparse.Namespace) -> Dataset:
-    names = [*CHECKS, *TRACES, *a.show]
-    if a.db:
-        from db.loader import load_dataset as from_db    # only --db needs psycopg
-        return from_db(a.seed, names)
-    return from_files(a.forge, a.seed, names)
+def load_dataset(arguments: argparse.Namespace) -> Dataset:
+    names = [*arguments.show, *arguments.trace]
+    if not arguments.db:
+        return Dataset.from_files(arguments.forge, arguments.seed, names)
+
+    from db.database import Database          # file runs work without the database packages
+    from db.models import Snapshot
+    with Database.from_environment().session() as session:
+        return Snapshot.latest(session).dataset(arguments.seed, names)
+
+
+def print_filter_matches(listeners: list[Listener], pool: list[LoweredCard]) -> None:
+    """How many candidates pass each of the seed's cast filters: a broad filter says little."""
+    for index, listener in enumerate(listeners):
+        if not listener.card_filter:
+            continue
+        matching = 0
+        for lowered in pool:
+            if lowered.card.is_spell and card_matches(listener.card_filter, lowered.card):
+                matching += 1
+        print(f"Spells in the pool matching L{index} [{listener.card_filter}]: {matching:,}")
+
+
+def print_traces(turn: TypicalTurn, lowered: LoweredCard) -> None:
+    """Play each use of a card with the seed, and the seed's typical turn with the card in play."""
+    for use in lowered.uses:
+        print(f"\nTrace: {lowered.card.name}, {use.label}")
+        for step in run(turn.seed, turn.listeners, use.events).trace:
+            print("  " + step)
+    if lowered.listeners or lowered.modifiers:
+        print(f"\nTrace: {turn.seed.name}'s typical turn with {lowered.card.name} on the battlefield")
+        for step in turn.play(lowered.listeners, lowered.modifiers).trace:
+            print("  " + step)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("seed")
-    ap.add_argument("--forge", default="/home/claude/vendor/forge/forge-gui/res")
+    ap.add_argument("seed", help="name of the commander to find partners for")
+    ap.add_argument("--forge", default=os.environ.get("FORGE_RES"),
+                    help="path to forge-gui/res in the Forge clone (default: $FORGE_RES)")
     ap.add_argument("--db", action="store_true",
                     help="read the latest database snapshot instead of parsing Forge files")
     ap.add_argument("--top", type=int, default=25)
     ap.add_argument("--json")
-    ap.add_argument("--show", nargs="*", default=[])
+    ap.add_argument("--show", nargs="*", default=[], metavar="CARD", help="print the rank of these cards")
+    ap.add_argument("--trace", nargs="*", default=[], metavar="CARD",
+                    help="print what these cards do with the seed, step by step")
     a = ap.parse_args()
+    if not a.db and not a.forge:
+        ap.error("give --forge, set FORGE_RES, or use --db")
 
-    data = load_dataset(a)
+    try:
+        data = load_dataset(a)
+    except LookupError as error:
+        raise SystemExit(str(error)) from None
     seed, listeners, pool = data.seed.card, data.seed.listeners, data.pool
     ident = seed.color_identity
     print(f"Seed: {seed.name}  identity={''.join(sorted(ident))}")
@@ -49,14 +85,16 @@ def main() -> None:
               f"{' [' + l.card_filter + ']' if l.card_filter else ''}"
               f"{' if ' + l.condition[0] + ' >= ' + str(l.condition[1]) if l.condition else ''}"
               f" -> {', '.join(map(str, l.effects))}")
+    turn = TypicalTurn.of(data.seed, [lowered.card for lowered in pool])
+    print(f"Typical turn: {turn}")
 
     # ---- coverage over the whole legal pool (all colours) -------------------
     cov = data.coverage
     print(f"\nLegal-ish pool: {cov.cards:,} cards; {len(pool):,} in seed identity")
-    print(f"Fully lowered by this prototype's table: {cov.fully_lowered / cov.cards:.1%}")
-    print(f"Noncreature spells with MV>=3 in pool: {cov.big_spells:,} ({cov.big_spells / cov.cards:.1%})")
+    print(f"Fully lowered by this prototype's table: {cov.share:.1%}")
     print("Most common unlowered APIs/modes:",
           ", ".join(f"{k} {v}" for k, v in cov.unknown.most_common(12)))
+    print_filter_matches(listeners, pool)
 
     # ---- score every candidate ---------------------------------------------
     results = []
@@ -66,10 +104,10 @@ def main() -> None:
         for use in lowered.uses:
             links += links_for_use(seed, listeners, use, c.mv)
         for mod in lowered.modifiers:
-            links += links_for_modifier(seed, listeners, mod)
+            links += links_for_modifier(turn, mod)
         cl = lowered.listeners
         pool_listeners += cl
-        links += links_fed_by_seed(seed, listeners, cl)
+        links += links_fed_by_seed(turn, cl)
         if links:
             results.append((c, links))
 
@@ -91,26 +129,26 @@ def main() -> None:
             print(f"          {l.kind:<14} {l.score:4.2f}  {l.why}")
 
     rank_of = {c.name: (i + 1, sq) for i, (sq, c, _) in enumerate(scored)}
-    print("\nChecks:")
+    if a.show:
+        print("\nRequested cards:")
     pool_names = {lowered.card.name for lowered in pool}
-    for name in [*CHECKS, *a.show]:
-        print(f"  {name:<28} rank {rank_of.get(name, ('-', 0))[0]}  SQ {rank_of.get(name, ('-', 0))[1]:.2f}"
-              + ("" if name in data.named else "  (not in Forge)")
-              + ("" if name in pool_names else "  (outside identity/pool)"))
+    for name in a.show:
+        rank, sq = rank_of.get(name, ("-", 0))
+        note = ""
+        if name not in data.named:
+            note = "  (not in Forge)"
+        elif name not in pool_names:
+            note = "  (outside identity/pool)"
+        print(f"  {name:<28} rank {rank}  SQ {sq:.2f}{note}")
 
-    for name in TRACES:
-        lowered = data.named[name]
-        print(f"\nTrace: {name}")
-        if name == "Y'shtola Rhul":
-            from engine import _PROBE
-            from lowering import Event
-            sc = run(seed, listeners, [Event("Cast", "you", 1, card=_PROBE)], lowered.modifiers)
+    for name in a.trace:
+        if name in data.named:
+            print_traces(turn, data.named[name])
         else:
-            sc = run(seed, listeners, lowered.uses[0].events)
-        print("\n".join("  " + t for t in sc.trace))
+            print(f"\nTrace: {name} is not in Forge")
 
     # ---- loops: kept out of the synergy quotient, reported on their own --------
-    combos = find_combos(seed, listeners, pool_listeners)
+    combos = find_combos(turn, pool_listeners)
     by_kind = Counter(c.loop.kind for c in combos)
     print(f"\nLoops among two pool cards: {len(combos)} "
           f"({', '.join(f'{v} {k}' for k, v in by_kind.items())}); "

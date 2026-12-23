@@ -25,11 +25,12 @@ git -C vendor/forge sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/
 # Rank partners for a commander
 python main.py "Y'shtola, Night's Blessed" --forge vendor/forge/forge-gui/res --top 40 --json results.json
 
-# Or import once into PostgreSQL and rank from there (needs psycopg 3 and DATABASE_URL)
+# Or import once into PostgreSQL and rank from there (needs DATABASE_URL)
+pip install -r requirements.txt
 python -m db.importer --forge vendor/forge/forge-gui/res
 python main.py "Y'shtola, Night's Blessed" --db --top 40
 
-# Tests (the database tests are skipped without DATABASE_URL)
+# Tests: tests/unit needs nothing; tests/integration is skipped without FORGE_RES and DATABASE_URL
 FORGE_RES=vendor/forge/forge-gui/res python -m pytest -q
 ```
 
@@ -77,30 +78,31 @@ A full run takes a few seconds. The first run on a cold disk is slower because i
 
 ## Database
 
-`db/importer.py` stores the output of steps 1, 2 and 4 so later stages don't re-parse the scripts;
-`main.py --db` reads the latest snapshot and must give the same ranking and loops as a file run.
+`db/` stores the output of steps 1, 2 and 4 so later stages don't re-parse the scripts. `main.py
+--db` reads the latest snapshot and must give the same ranking and loops as a file run.
 
-- **Schema**: plain SQL in `db/migrations/`, applied in name order by `db/migrate.py` (the importer
-  runs it too). Never edit an applied migration; add the next number.
-- **Snapshots**: one per import, in one transaction, each with its own full copy of the rows, so a
-  query only filters on `snapshot_id`. If nothing changed, the latest snapshot is kept. Old
-  snapshots are never pruned (about 75 MB each).
+- **Models** (`db/models.py`, SQLAlchemy): `Snapshot` has the queries; `CardRecord`,
+  `ListenerRecord`, `UseRecord`, `ModifierRecord` and `EventRecord` map one table each and convert
+  themselves (`from_...` / `to_...`). Records stay inside `db/`: callers get `LoweredCard` and
+  `Dataset` objects, and the domain modules don't import `db`.
+- **Schema**: plain SQL in `db/migrations/`, applied in name order by `Database.migrate` (the
+  importer runs it too). Never edit an applied migration; add the next number and update the model.
+  `test_schema.py` fails when the two differ.
+- **Snapshots**: one per import, in one transaction, each with its own full copy of the rows. If
+  nothing changed, the latest snapshot is kept. Old snapshots are never pruned (about 75 MB each).
 - **Incremental**: scripts are compared by git blob sha (uncommitted edits are hashed from disk).
   Changed ones are parsed; the rest are copied inside the database. `engine_version` is a hash of
-  `forge.py`, `lowering.py`, the migrations and the `db/` modules that build rows; when it changes,
-  everything is re-imported. Add any new module that affects stored rows to `engine_version()`.
-- **Coverage**: `card_count` and `fully_lowered` cover the legal pool without non-deck types, like
-  the CLI's coverage line, not every row in `cards`.
+  the files in `ROW_SOURCES` (`db/importer.py`); when it changes, everything is parsed again.
+- **Coverage**: `card_count` and `fully_lowered` cover the legal pool without non-deck types, not
+  every row in `cards`.
 - **Order matters**: `cards.position` is the `load_cards()` directory-walk order, which breaks ties
-  between equal scores. It can differ between file systems. `ordinal` keeps a card's listeners,
-  uses and modifiers in order.
-- **`filter_sql`** may accept more cards than `card_matches`, never fewer: always re-check in Python.
-  Colour filters use `cards.colors` (mana cost), not `color_identity`. The ranking loads the whole
-  pool without it, because cards can link to the seed without matching its cast filter and
-  specificity is measured over the pool. When `card_matches` learns a property, `filter_sql.py`
-  may follow.
-- A new field on `Event`, `Listener`, `Use`, `Modifier` or `Card` needs a place in the importer,
-  the loader and, if it is a column, a migration; `test_db.py` compares both paths card by card.
+  between equal scores. It can differ between file systems.
+- **Filters** (`db/filters.py`): `CardFilter.condition` may accept more cards than `card_matches`,
+  never fewer: always check with `matches` as well. Colour filters use `cards.colors` (mana cost),
+  not `color_identity`. Ranking loads the whole pool without a filter, because cards can link to
+  the seed without matching its cast filter and specificity is measured over the pool.
+- A new field on `Event`, `Listener`, `Use`, `Modifier` or `Card` needs a place in its record's
+  conversions and, if it is a column, a migration.
 
 ## The card model
 
@@ -141,12 +143,24 @@ Two hierarchies, kept separate:
    then run a synthetic end step. This finds chains such as: a spell makes the seed gain 2 life,
    a candidate turns that into 2 life lost by an opponent, and the total reaches the seed's
    4-life threshold.
-4. **Amplifiers**: score a modifier as the change in the seed's payoff over probe turns (one
-   qualifying spell, and two, so effects that only matter once a condition is met get credit).
-5. **Loops (two-card combo checker)**: the propagator records a signature for each listener
-   firing (listener, event kind, player, amount). When the last p firings (p <= 8) repeat three
-   times, it is a loop: stop, measure the counter change per cycle, set growing counters to
-   infinity. Classification: `infinite` (all triggers mandatory), `optional` (a "may" lets you
+4. **Typical turn** (`turn.py`): the smallest turn in which each of the seed's battlefield triggers
+   goes off, derived from those triggers. Step triggers fire on their step. If the model can't
+   express a trigger's cause (attacking, sacrificing), its effects are assumed to happen once. Any
+   other silent trigger gets an opener, the smallest event it waits for; for a cast trigger that is
+   the most common kind of spell in the pool that passes its filter. Fed-by-seed links, amplifiers
+   and "started by the seed" all use this turn. Openers come from the rest of the deck, so they
+   never count as the seed's output.
+5. **Amplifiers**: score a modifier as the change in the seed's payoff over that turn. If a
+   condition isn't met (e.g. 4 life lost), a second turn repeats the openers as often as the
+   threshold needs, and the two are averaged.
+6. **Shared triggers**: a candidate that rewards casting the same spells gets a weak link, scaled by
+   the share of the seed's qualifying spells in the pool that trigger it too.
+7. **Loops (two-card combo checker)**: every event carries the chain of listener firings that
+   caused it, each with a signature (listener, event kind, player, amount). When the last p firings
+   of one chain repeat three times, it is a loop (p <= 8, but the depth cap below allows 4); equal
+   firings side by side are not. Of equally short loops, the one hardest to stop is reported. Then
+   measure the counter change per cycle and set growing counters to infinity. Classification:
+   `infinite` (all triggers mandatory), `optional` (a "may" lets you
    stop), `bounded` (a per-turn limit, an "unless" payment or a cost each cycle). The outcome comes
    from the per-cycle change: opponents lose, infinite life, draw your library. Candidates come from
    2-cycles in the listener graph (A's effect triggers B, B's triggers A) and are confirmed by
@@ -188,20 +202,32 @@ Later: three-card chains and three-card loops, from a breadth-limited walk of th
 Layout:
 
     forge.py       script parser, Card metadata (MV, colour identity), approximate legal pool
-    lowering.py    Event, Listener, Use, Modifier; card_matches(); the lowering tables; lower_card()
-    dataset.py     the lowered seed, pool and coverage for one run, built from files
+    lowering.py    Event, Listener, Use, Modifier; card_matches(); the lowering tables; LoweredCard
+    dataset.py     Dataset (seed, pool, coverage): the input of one run, whatever its source
+    turn.py        TypicalTurn: what a commander does on an ordinary turn, from its own triggers
     engine.py      run() propagator with loop detection, link builders, synergy_quotient()
     combos.py      loop candidates from the listener graph, confirmed by propagation
     main.py        CLI: coverage report, ranking, loops, traces
-    db/            migrate.py, importer.py, loader.py, serialise.py, filter_sql.py, migrations/
-    test_loops.py  loop-detection regression tests
-    test_db.py     import, round-trip and filter tests, in temporary schemas
+    db/models.py       mapped classes, their conversions and the snapshot queries
+    db/filters.py      CardFilter: Forge card filters as SQL conditions
+    db/forge_clone.py  ForgeClone: lists, hashes and parses the scripts of a clone
+    db/importer.py     Importer and its CLI
+    db/database.py     Database: engine, sessions, migrations (db/migrate.py is the CLI)
+    tests/unit/         small invented cards, no database or Forge clone
+    tests/integration/  real cards and databases, in temporary schemas
     docker-compose.yml  dev environment: Postgres and a Python container
 
 Conventions:
 
 - Type hints everywhere; dataclasses for the model; keep modules small and functions pure where
   possible.
+- Behaviour that belongs to a class is a method on it, not a function beside it.
+- Write explicit code. Use a comprehension only when it is trivial: one source, at most one short
+  condition, no nesting.
+- Comments and docstrings describe the models and the architecture, not the next line.
+- No special cases for a card, a commander or its numbers. Defaults are named constants or options;
+  anything that depends on the seed is derived from the seed.
+- Every unit has unit tests with invented cards; integration tests cover the database and Forge.
 - Copy events with `dataclasses.replace`, never by calling the constructor field by field: that
   silently drops fields added later.
 - Every lowering change comes with a test that lowers two or three real card scripts and asserts
@@ -252,6 +278,10 @@ Sanguine Bond + Exquisite Blood. Add reference results for more commanders as th
   guarded effects are over-credited.
 - Counter triggers need the counter type (`CounterType$`) and whether they watch their own card
   (`ValidCard$ Card.Self`). Without both, the loop checker reports false infinite combos.
+- "Another creature" on counter triggers isn't modelled, so a card can seem to trigger itself:
+  Wildwood Scourge and Botanical Brawler are reported as infinite loops by themselves.
+- A commander whose triggers have no lowered effect has an empty typical turn, and its candidates
+  can only come from direct matches. The CLI prints the turn; check it first when a list is empty.
 - `Number$ N` ("your second card each turn") and `CounterAmount$` ("the tenth counter") mean the
   trigger fires once: model it with `limit=1`.
 

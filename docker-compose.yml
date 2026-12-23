@@ -29,7 +29,8 @@ services:
       dockerfile_inline: |
         FROM python:3.15-alpine
         RUN apk add --no-cache bash git
-        RUN pip install --no-cache-dir pytest "psycopg[binary]>=3.2"
+        COPY requirements.txt /tmp/requirements.txt
+        RUN pip install --no-cache-dir pytest -r /tmp/requirements.txt
         ARG UID=1000
         RUN adduser -D -u $$UID -s /bin/bash dev
         USER dev

@@ -11,9 +11,10 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
-from engine import _PROBE, Loop, run
+from engine import LOOP_KINDS, Loop, run
 from forge import Card
 from lowering import Event, Listener
+from turn import TypicalTurn
 
 # a listener waiting for this kind can be triggered by these event kinds (taxonomy)
 TRIGGERED_BY = {"LoseLife": ("LoseLife", "Damage")}
@@ -47,8 +48,7 @@ def _edges(listeners: list[Listener]) -> dict[int, set[int]]:
     return out
 
 
-def find_combos(seed: Card, seed_listeners: list[Listener],
-                pool_listeners: list[Listener]) -> list[Combo]:
+def find_combos(turn: TypicalTurn, pool_listeners: list[Listener]) -> list[Combo]:
     edges = _edges(pool_listeners)
     seen, combos = set(), []
     for i, targets in edges.items():
@@ -61,14 +61,13 @@ def find_combos(seed: Card, seed_listeners: list[Listener],
                 continue
             seen.add(key)
             # can the seed's own turn start it?
-            sc = run(seed, seed_listeners + [a, b], [Event("Cast", "you", 1, card=_PROBE)])
+            sc = turn.play([a, b])
             started = sc.loop is not None
             if not started:
                 # some other event of the kind A waits for would have to start it
                 kind = "Damage" if a.pattern_kind == "LoseLife" else a.pattern_kind
-                sc = run(seed, [a, b], [Event(kind, a.who or "any", 1, card=a.card)])
+                sc = run(turn.seed, [a, b], [Event(kind, a.who or "any", 1, card=a.card)])
             if sc.loop:
                 combos.append(Combo([a.card, b.card], sc.loop, started))
-    rank = {"infinite": 0, "optional": 1, "bounded": 2}
-    combos.sort(key=lambda c: (not c.started_by_seed, rank[c.loop.kind], c.total_mv))
+    combos.sort(key=lambda c: (not c.started_by_seed, LOOP_KINDS.index(c.loop.kind), c.total_mv))
     return combos

@@ -1,302 +1,200 @@
-"""Import parsed and lowered Forge cards into PostgreSQL as a new snapshot.
+"""Bring the database up to date with a Forge clone.
 
 usage: python -m db.importer --forge vendor/forge/forge-gui/res [--full]
 
-Only scripts whose git blob sha changed since the latest snapshot are parsed; the other rows are
-copied from it inside the database. A change to the code that shapes the rows re-imports everything.
+Each import writes a complete new snapshot in one transaction. Scripts whose content hash is in the
+latest snapshot are not parsed again: their rows are copied inside the database. When the code that
+shapes the rows changes, nothing is reused.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import os
-import subprocess
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
-from typing import Any
 
-import psycopg
-from psycopg.types.json import Jsonb
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from db import connect
-from db.filter_sql import compile_filter, filter_tree
-from db.migrate import migrate
-from db.serialise import condition_to_json, raw_to_json, to_json
-from forge import CARD_TYPES, NON_DECK_TYPES, Card, legal_pool, parse_script
-from lowering import Event, LoweredCard, lower_card
+from db.database import Database
+from db.forge_clone import ForgeClone, Script
+from db.models import Base, CardPlacement, CardRecord, Snapshot, StoredCard
+from forge import Card
+from lowering import LoweredCard
 
 ROOT = Path(__file__).resolve().parent.parent
-LOCK_KEY = 0x6D7467_02             # one import at a time
-
-CARD_COLUMNS = ("id", "snapshot_id", "position", "name", "script_path", "script_sha", "mana_cost",
-                "mv", "colors", "color_identity", "types", "subtypes", "is_commander",
-                "in_legal_pool", "keywords", "deck_has", "unknown_nodes", "raw")
-LISTENER_COLUMNS = ("id", "card_id", "ordinal", "forge_mode", "pattern_kind", "who", "phase",
-                    "filter_src", "filter_sql", "filter_tree", "source_filter", "condition",
-                    "effects", "optional", "limit", "unless_cost", "self_only", "counter_type",
-                    "combat_only", "description")
-USE_COLUMNS = ("id", "card_id", "ordinal", "label", "events", "repeat", "extra_mana", "reliability")
-MODIFIER_COLUMNS = ("card_id", "ordinal", "kind", "value", "source_filter", "description")
-EVENT_COLUMNS = ("card_id", "kind", "who", "amount", "variable", "subtype", "via_listener", "via_use")
+ROW_SOURCES = ("forge.py", "lowering.py", "db/*.py", "db/migrations/*.sql")
+DEFAULT_BATCH_SIZE = 2000        # cards inserted per flush; bounds memory use
 
 
-@dataclass
-class ImportResult:
-    snapshot_id: int
-    created: bool                # False: nothing changed, the latest snapshot still stands
-    parsed: int                  # cards parsed and lowered in this run
-    copied: int                  # cards copied from the previous snapshot
-    removed: int                 # cards in the previous snapshot that are gone
-
-
-@dataclass
-class _Stored:
-    """A card in the previous snapshot."""
-    id: int
-    name: str
-    sha: str
-    position: int
-    legal: bool
-
-
-@dataclass
-class _Parsed:
-    path: str
-    sha: str
+@dataclass(frozen=True)
+class ParsedCard:
+    """A card whose script is new or changed."""
     card: Card
+    script: Script
 
 
-def engine_version() -> str:
-    """Hash of the code that decides what the rows contain.
+@dataclass
+class ImportPlan:
+    """What a new snapshot will contain, split by how each card gets there."""
+    parsed: list[tuple[ParsedCard, CardPlacement]]
+    reused: list[tuple[StoredCard, CardPlacement]]
+    removed: int                 # cards of the previous snapshot that are gone
 
-    A git commit would miss uncommitted edits and force a full import after unrelated commits.
-    """
-    files = [ROOT / "forge.py", ROOT / "lowering.py", ROOT / "db" / "serialise.py",
-             ROOT / "db" / "filter_sql.py", ROOT / "db" / "importer.py",
-             *sorted((ROOT / "db" / "migrations").glob("*.sql"))]
-    h = hashlib.sha256()
-    for f in files:
-        h.update(f.name.encode() + b"\0" + f.read_bytes().replace(b"\r\n", b"\n") + b"\0")
-    return h.hexdigest()[:16]
-
-
-# --------------------------------------------------------------------------- reading the clone
-
-
-def _git(cwd: str, *args: str, stdin: str | None = None) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, input=stdin, check=True, encoding="utf-8",
-                          stdout=subprocess.PIPE).stdout
+    @property
+    def changes_nothing(self) -> bool:
+        """True if the previous snapshot already has exactly these cards in these places."""
+        if self.parsed or self.removed:
+            return False
+        for stored, placement in self.reused:
+            if stored.position != placement.position:
+                return False
+            if stored.in_legal_pool != placement.in_legal_pool:
+                return False
+        return True
 
 
-def scan_scripts(cardsfolder: str) -> list[tuple[str, str]]:
-    """(path relative to cardsfolder, blob sha) of each script, in forge.load_cards() order."""
-    paths = [os.path.relpath(os.path.join(root, f), cardsfolder).replace(os.sep, "/")
-             for root, _, files in os.walk(cardsfolder) for f in files if f.endswith(".txt")]
-    shas: dict[str, str] = {}
-    for entry in filter(None, _git(cardsfolder, "ls-files", "-s", "-z").split("\0")):
-        meta, _, path = entry.partition("\t")
-        shas[path] = meta.split()[1]
-    # the index doesn't know about uncommitted edits or untracked files: hash those from disk
-    for path in filter(None, _git(cardsfolder, "ls-files", "-m", "-z").split("\0")):
-        shas.pop(path, None)
-    unhashed = [p for p in paths if p not in shas]
-    if unhashed:
-        prefix = _git(cardsfolder, "rev-parse", "--show-prefix").strip()    # it reads from the top level
-        out = _git(cardsfolder, "hash-object", "--stdin-paths",
-                   stdin="".join(f"{prefix}{p}\n" for p in unhashed))
-        shas.update(zip(unhashed, out.split(), strict=True))
-    return [(p, shas[p]) for p in paths]
+@dataclass(frozen=True)
+class ImportResult:
+    """What an import did. `created` is False when the latest snapshot was still current."""
+    snapshot_id: int
+    created: bool
+    parsed: int
+    reused: int
+    removed: int
+    card_count: int
+    fully_lowered: int
 
 
-def _parse(cardsfolder: str, path: str) -> Card | None:
-    with open(os.path.join(cardsfolder, path), encoding="utf-8", errors="replace") as fh:
-        return parse_script(fh.read(), path)
+class Importer:
+    """Imports one Forge clone into one database."""
 
+    def __init__(self, database: Database, clone: ForgeClone, *, engine_version: str | None = None,
+                 batch_size: int = DEFAULT_BATCH_SIZE) -> None:
+        self.database = database
+        self.clone = clone
+        self.engine_version = engine_version or self.current_engine_version()
+        self.batch_size = batch_size
 
-# --------------------------------------------------------------------------- rows
+    @staticmethod
+    def current_engine_version() -> str:
+        """Hash of the code that decides what the rows contain.
 
+        Unlike a git commit, it notices uncommitted edits and ignores unrelated commits.
+        """
+        digest = hashlib.sha256()
+        for pattern in ROW_SOURCES:
+            for path in sorted(ROOT.glob(pattern)):
+                content = path.read_bytes().replace(b"\r\n", b"\n")
+                digest.update(path.name.encode() + b"\0" + content + b"\0")
+        return digest.hexdigest()
 
-def split_types(types: list[str]) -> tuple[list[str], list[str]]:
-    """Types line -> (supertypes and card types, subtypes). Subtypes follow the last card type."""
-    known = CARD_TYPES | NON_DECK_TYPES
-    end = max((i + 1 for i, t in enumerate(types) if t in known), default=len(types))
-    return types[:end], types[end:]
+    def run(self, full: bool = False) -> ImportResult:
+        """Import the clone; with `full`, parse every script again."""
+        commit = self.clone.commit()
+        with self.database.session() as session, session.begin():
+            self.database.lock(session, "import")
+            previous = Snapshot.find_latest(session)
+            reusable = previous is not None and previous.engine_version == self.engine_version
+            if full or not reusable:
+                previous = None
 
+            plan = self._plan(previous)
+            if previous is not None and previous.forge_commit == commit and plan.changes_nothing:
+                return self._result(previous, plan, created=False)
 
-def _colors(colors: set[str]) -> list[str]:
-    return sorted(colors, key="WUBRG".index)
+            snapshot = Snapshot(forge_commit=commit, engine_version=self.engine_version)
+            session.add(snapshot)
+            session.flush()
+            snapshot.copy_cards({stored.id: placement for stored, placement in plan.reused})
+            for batch in batched(plan.parsed, self.batch_size):
+                snapshot.add_cards(self._records(batch))
+            snapshot.update_counts()
+            self._analyze(session)
+            return self._result(snapshot, plan, created=True)
 
+    def _plan(self, previous: Snapshot | None) -> ImportPlan:
+        stored_by_path: dict[str, StoredCard] = {}
+        if previous is not None:
+            for stored in previous.stored_cards():
+                stored_by_path[stored.script.path] = stored
 
-def _card_row(card_id: int, snapshot_id: int, position: int, legal: bool, src: _Parsed,
-              lowered: LoweredCard) -> tuple:
-    c = src.card
-    types, subtypes = split_types(c.types)
-    return (card_id, snapshot_id, position, c.name, src.path, src.sha, c.mana_cost or None, c.mv,
-            _colors(c.colors), _colors(c.color_identity), types, subtypes,
-            "Legendary" in types and "Creature" in types, legal, c.keywords,
-            [h.strip() for h in c.deck_has.split("|") if h.strip()], lowered.unknown,
-            Jsonb(raw_to_json(c)))
+        # Keyed by name like forge.load_cards: a later script of the same name replaces the
+        # earlier one but keeps its place.
+        found: dict[str, StoredCard | ParsedCard] = {}
+        for script in self.clone.scripts():
+            stored = stored_by_path.get(script.path)
+            if stored is not None and stored.script == script:
+                found[stored.name] = stored
+                continue
+            card = self.clone.parse(script)
+            if card is not None:
+                found[card.name] = ParsedCard(card, script)
 
+        legal_names = self.clone.legal_names()
+        plan = ImportPlan(parsed=[], reused=[], removed=0)
+        for position, (name, source) in enumerate(found.items()):
+            placement = CardPlacement(position, name in legal_names)
+            if isinstance(source, ParsedCard):
+                plan.parsed.append((source, placement))
+            else:
+                plan.reused.append((source, placement))
+        for stored in stored_by_path.values():
+            if stored.name not in found:
+                plan.removed += 1
+        return plan
 
-def _event_row(card_id: int, e: Event, via_listener: int | None, via_use: int | None) -> tuple:
-    return (card_id, e.kind, e.who, None if e.amount == -1 else e.amount, e.variable,
-            e.subtype or None, via_listener, via_use)
+    @staticmethod
+    def _records(batch: tuple[tuple[ParsedCard, CardPlacement], ...]) -> Iterator[CardRecord]:
+        for parsed, placement in batch:
+            lowered = LoweredCard.from_card(parsed.card)
+            yield CardRecord.from_lowered(lowered, parsed.script, placement)
 
+    @staticmethod
+    def _analyze(session: Session) -> None:
+        """Refresh the planner's statistics, which a bulk load leaves out of date."""
+        for table in Base.metadata.sorted_tables:
+            session.execute(text(f"ANALYZE {table.name}"))
 
-# --------------------------------------------------------------------------- writing
-
-
-def _ids(conn: psycopg.Connection, table: str, n: int) -> list[int]:
-    return [i for (i,) in conn.execute(
-        "SELECT nextval(pg_get_serial_sequence(%s, 'id')) FROM generate_series(1, %s)", (table, n))]
-
-
-def _copy_in(conn: psycopg.Connection, table: str, columns: Sequence[str],
-             rows: Iterable[Sequence[Any]]) -> None:
-    cols = ", ".join(f'"{c}"' for c in columns)
-    with conn.cursor() as cur, cur.copy(f"COPY {table} ({cols}) FROM STDIN") as copy:
-        for row in rows:
-            copy.write_row(row)
-
-
-def _insert_parsed(conn: psycopg.Connection, snapshot_id: int,
-                   cards: list[tuple[int, bool, _Parsed]]) -> None:
-    """Lower and insert (position, in legal pool, script) entries."""
-    lowered = [lower_card(src.card) for _, _, src in cards]
-    card_ids = _ids(conn, "cards", len(cards))
-    listener_ids = iter(_ids(conn, "listeners", sum(len(l.listeners_at) for l in lowered)))
-    use_ids = iter(_ids(conn, "uses", sum(len(l.uses) for l in lowered)))
-    listeners, uses, modifiers, events = [], [], [], []
-    for cid, low in zip(card_ids, lowered):
-        for ordinal, l in low.listeners_at.items():
-            lid = next(listener_ids)
-            tree = filter_tree(l.card_filter)
-            cond = condition_to_json(l.condition)
-            listeners.append((
-                lid, cid, ordinal, l.mode, l.pattern_kind, l.who, l.phase, l.card_filter,
-                compile_filter(l.card_filter), Jsonb(tree) if tree else None, l.source_filter,
-                Jsonb(cond) if cond else None, Jsonb([to_json(e) for e in l.effects]), l.optional,
-                l.limit, l.unless_cost, l.self_only, l.counter_type or None, l.combat_only,
-                l.text or None))
-            events += [_event_row(cid, e, lid, None) for e in l.effects]
-        for ordinal, u in enumerate(low.uses):
-            uid = next(use_ids)
-            uses.append((uid, cid, ordinal, u.label, Jsonb([to_json(e) for e in u.events]),
-                         u.repeat, u.extra_mana, u.reliability))
-            events += [_event_row(cid, e, None, uid) for e in u.events]
-        modifiers += [(cid, ordinal, m.kind, str(m.value), m.source_filter, m.text or None)
-                      for ordinal, m in enumerate(low.modifiers)]
-    _copy_in(conn, "cards", CARD_COLUMNS,
-             (_card_row(cid, snapshot_id, position, legal, src, low)
-              for cid, (position, legal, src), low in zip(card_ids, cards, lowered)))
-    _copy_in(conn, "listeners", LISTENER_COLUMNS, listeners)
-    _copy_in(conn, "uses", USE_COLUMNS, uses)
-    _copy_in(conn, "modifiers", MODIFIER_COLUMNS, modifiers)
-    _copy_in(conn, "event_index", EVENT_COLUMNS, events)
-
-
-def _copy_stored(conn: psycopg.Connection, snapshot_id: int,
-                 cards: list[tuple[int, bool, _Stored]]) -> None:
-    """Copy unchanged cards and their lowered rows from the previous snapshot."""
-    conn.execute("""CREATE TEMP TABLE reused (old_id int PRIMARY KEY, new_id int NOT NULL,
-                      position int NOT NULL, legal boolean NOT NULL) ON COMMIT DROP""")
-    _copy_in(conn, "reused", ("old_id", "new_id", "position", "legal"),
-             ((old.id, new_id, position, legal) for new_id, (position, legal, old)
-              in zip(_ids(conn, "cards", len(cards)), cards)))
-    conn.execute("ANALYZE reused")
-
-    replaced = {"id": "r.new_id", "snapshot_id": str(int(snapshot_id)), "position": "r.position",
-                "in_legal_pool": "r.legal"}
-    conn.execute(f"""INSERT INTO cards ({', '.join(CARD_COLUMNS)})
-                     SELECT {', '.join(replaced.get(c, 'c.' + c) for c in CARD_COLUMNS)}
-                     FROM cards c JOIN reused r ON r.old_id = c.id""")
-    for table, columns in (("listeners", LISTENER_COLUMNS), ("uses", USE_COLUMNS),
-                           ("modifiers", MODIFIER_COLUMNS)):
-        same = ", ".join(f'"{c}"' for c in columns if c not in ("id", "card_id"))
-        conn.execute(f"""INSERT INTO {table} (card_id, {same})
-                         SELECT r.new_id, {same} FROM {table} t JOIN reused r ON r.old_id = t.card_id""")
-    conn.execute("ANALYZE listeners, uses")
-    # events point at listeners and uses: find the copies by (card, ordinal)
-    for table, via in (("listeners", "via_listener"), ("uses", "via_use")):
-        conn.execute(f"""
-            INSERT INTO event_index (card_id, kind, who, amount, variable, subtype, {via})
-            SELECT r.new_id, e.kind, e.who, e.amount, e.variable, e.subtype, new.id
-            FROM event_index e
-            JOIN reused r ON r.old_id = e.card_id
-            JOIN {table} old ON old.id = e.{via}
-            JOIN {table} new ON new.card_id = r.new_id AND new.ordinal = old.ordinal""")
-
-
-def import_forge(conn: psycopg.Connection, forge_res: str, full: bool = False) -> ImportResult:
-    """Bring the database up to date with a Forge clone, in one transaction."""
-    cardsfolder = os.path.join(forge_res, "cardsfolder")
-    commit = _git(cardsfolder, "rev-parse", "HEAD").strip()
-    version = engine_version()
-    scripts = scan_scripts(cardsfolder)
-    legal_names = legal_pool(os.path.join(forge_res, "editions"))
-
-    with conn.transaction():
-        conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY,))
-        latest = conn.execute("SELECT id, forge_commit, engine_version FROM snapshots "
-                              "ORDER BY id DESC LIMIT 1").fetchone()
-        stored: dict[str, _Stored] = {}
-        if latest and latest[2] == version and not full:
-            stored = {path: _Stored(*rest) for path, *rest in conn.execute(
-                "SELECT script_path, id, name, script_sha, position, in_legal_pool "
-                "FROM cards WHERE snapshot_id = %s", (latest[0],))}
-
-        # keyed by name like load_cards(): a later script with the same name wins, in the first's place
-        found: dict[str, _Stored | _Parsed] = {}
-        for path, sha in scripts:
-            old = stored.get(path)
-            if old and old.sha == sha:
-                found[old.name] = old
-            elif card := _parse(cardsfolder, path):
-                found[card.name] = _Parsed(path, sha, card)
-
-        parsed, reused = [], []
-        for position, (name, src) in enumerate(found.items()):
-            entry = (position, name in legal_names, src)
-            (parsed if isinstance(src, _Parsed) else reused).append(entry)
-        removed = len({s.name for s in stored.values()} - found.keys())
-
-        if (stored and latest[1] == commit and not parsed and len(reused) == len(stored)
-                and all((o.position, o.legal) == (pos, legal) for pos, legal, o in reused)):
-            return ImportResult(latest[0], False, 0, len(reused), 0)
-
-        snapshot_id = conn.execute(
-            "INSERT INTO snapshots (forge_commit, engine_version) VALUES (%s, %s) RETURNING id",
-            (commit, version)).fetchone()[0]
-        if reused:
-            _copy_stored(conn, snapshot_id, reused)
-        _insert_parsed(conn, snapshot_id, parsed)
-        conn.execute("""
-            UPDATE snapshots SET (card_count, fully_lowered) =
-              (SELECT count(*), count(*) FILTER (WHERE unknown_nodes = '{}') FROM cards
-               WHERE snapshot_id = %(id)s AND in_legal_pool AND NOT types && %(non_deck)s)
-            WHERE id = %(id)s""", {"id": snapshot_id, "non_deck": sorted(NON_DECK_TYPES)})
-        conn.execute("ANALYZE cards, listeners, uses, modifiers, event_index")
-    return ImportResult(snapshot_id, True, len(parsed), len(reused), removed)
+    @staticmethod
+    def _result(snapshot: Snapshot, plan: ImportPlan, created: bool) -> ImportResult:
+        return ImportResult(
+            snapshot_id=snapshot.id,
+            created=created,
+            parsed=len(plan.parsed),
+            reused=len(plan.reused),
+            removed=plan.removed,
+            card_count=snapshot.card_count or 0,
+            fully_lowered=snapshot.fully_lowered or 0)
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Import Forge cards into PostgreSQL.")
-    ap.add_argument("--forge", required=True, help="path to forge-gui/res in the Forge clone")
-    ap.add_argument("--full", action="store_true", help="re-import every card")
-    a = ap.parse_args()
+    parser = argparse.ArgumentParser(description="Import Forge cards into PostgreSQL.")
+    default_forge = os.environ.get("FORGE_RES")
+    parser.add_argument("--forge", default=default_forge, required=default_forge is None,
+                        help="path to forge-gui/res in the Forge clone (default: $FORGE_RES)")
+    parser.add_argument("--full", action="store_true", help="parse every script again")
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
+                        help="cards inserted at a time")
+    arguments = parser.parse_args()
+
     start = time.perf_counter()
-    with connect() as conn:
-        migrate(conn)
-        r = import_forge(conn, a.forge, a.full)
-        total, full = conn.execute("SELECT card_count, fully_lowered FROM snapshots WHERE id = %s",
-                                   (r.snapshot_id,)).fetchone()
-    state = "created" if r.created else "already up to date"
-    print(f"Snapshot {r.snapshot_id} {state} in {time.perf_counter() - start:.1f} s: "
-          f"{r.parsed:,} cards parsed, {r.copied:,} unchanged, {r.removed:,} removed")
-    if total:
-        print(f"Fully lowered: {full:,} of {total:,} legal cards ({full / total:.1%})")
+    database = Database.from_environment()
+    database.migrate()
+    importer = Importer(database, ForgeClone(arguments.forge), batch_size=arguments.batch_size)
+    result = importer.run(full=arguments.full)
+    elapsed = time.perf_counter() - start
+
+    state = "created" if result.created else "already up to date"
+    print(f"Snapshot {result.snapshot_id} {state} in {elapsed:.1f} s: {result.parsed:,} cards parsed, "
+          f"{result.reused:,} unchanged, {result.removed:,} removed")
+    if result.card_count:
+        share = result.fully_lowered / result.card_count
+        print(f"Fully lowered: {result.fully_lowered:,} of {result.card_count:,} legal cards ({share:.1%})")
 
 
 if __name__ == "__main__":

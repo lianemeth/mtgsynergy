@@ -8,12 +8,16 @@ Anything not in a table becomes an `unknown` entry, which is how coverage is mea
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Any
 
 from forge import Card, params
+
+END_STEP = "End of Turn"          # Forge's name for the end step
+INHERITED_AMOUNT = -1.0           # "that much": the amount of the event that triggered the effect
 
 # --------------------------------------------------------------------------- events
 
@@ -35,6 +39,27 @@ class Event:
         tgt = f" {self.who}" if self.kind not in ("Cast", "Phase", "Signal") else ""
         what = f" {self.card.name}" if self.kind == "Cast" and self.card else ""
         return f"{self.kind}{what}{tgt} {amt}{' (' + self.note + ')' if self.note else ''}".strip()
+
+    def to_json(self) -> dict[str, Any]:
+        """Every field as JSON values; the card is stored by name."""
+        return {
+            "kind": self.kind,
+            "who": self.who,
+            "amount": self.amount,
+            "variable": self.variable,
+            "card_name": self.card.name if self.card is not None else None,
+            "note": self.note,
+            "p": self.p,
+            "subtype": self.subtype,
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any], cards: Mapping[str, Card]) -> Event:
+        """Rebuild an event, taking its card from `cards`: the propagator compares cards by identity."""
+        fields = dict(data)
+        card_name = fields.pop("card_name")
+        card = cards[card_name] if card_name is not None else None
+        return cls(**fields, card=card)
 
 
 # --------------------------------------------------------------------------- filters
@@ -120,7 +145,7 @@ def amount_of(card: Card, raw: str | None, default: float = 1) -> tuple[float, b
     if m:
         return float(m.group(1)), False
     if ("Triggered" in sv or "TriggerCount$" in sv) and "Amount" in sv:
-        return -1.0, False        # "that much": inherits the triggering event's amount
+        return INHERITED_AMOUNT, False
     if "xPaid" in sv:
         return 4.0, True          # X chosen by the player: assume it can reach 4
     return 1.0, True              # a count we can't evaluate statically: assume 1
@@ -273,6 +298,10 @@ class Listener:
     unless_cost: bool = False         # someone can pay to stop the effect
     self_only: bool = False           # waits for something happening to this card itself
     counter_type: str = ""            # for counter triggers: which counter type
+
+    @property
+    def is_end_step(self) -> bool:
+        return self.pattern_kind == "Phase" and self.phase == END_STEP
 
     def matches(self, e: Event) -> bool:
         if e.kind == "Signal":
@@ -464,14 +493,46 @@ class LoweredCard:
     modifiers: list[Modifier]
     unknown: list[str] = field(default_factory=list)   # empty = fully lowered
 
+    @classmethod
+    def from_card(cls, card: Card) -> LoweredCard:
+        listeners_at: dict[int, Listener] = {}
+        with collect_unknown() as unknown:
+            uses = uses_of(card)
+            for index, trigger in enumerate(card.triggers):
+                listener = lower_listener(card, trigger)
+                if listener is not None:
+                    listeners_at[index] = listener
+            modifiers = modifiers_of(card)
+        return cls(card, listeners_at, uses, modifiers, unknown)
+
     @property
     def listeners(self) -> list[Listener]:
         return list(self.listeners_at.values())
 
+    def battlefield_listeners(self) -> list[Listener]:
+        """The listeners that work while the card is on the battlefield."""
+        listeners: list[Listener] = []
+        for index, listener in self.listeners_at.items():
+            if self.card.works_on_battlefield(self.card.triggers[index]):
+                listeners.append(listener)
+        return listeners
 
-def lower_card(card: Card) -> LoweredCard:
-    with collect_unknown() as unknown:
-        uses = uses_of(card)
-        listeners = {i: l for i, t in enumerate(card.triggers) if (l := lower_listener(card, t))}
-        mods = modifiers_of(card)
-    return LoweredCard(card, listeners, uses, mods, unknown)
+    def effects_without_listener(self) -> list[Event]:
+        """Effects of the battlefield triggers whose cause the event model can't express.
+
+        Leaves out "when this enters / dies": it happens once, not turn after turn.
+        """
+        effects: list[Event] = []
+        for index, trigger in enumerate(self.card.triggers):
+            on_itself = trigger.get("ValidCard", "").startswith("Card.Self")
+            if index in self.listeners_at or (trigger.get("Mode") == "ChangesZone" and on_itself):
+                continue
+            if not self.card.works_on_battlefield(trigger):
+                continue
+            for node in self.card.svar_chain(trigger.get("Execute")):
+                effects.extend(lower_effect(self.card, node))
+        return effects
+
+    @property
+    def is_fully_lowered(self) -> bool:
+        return not self.unknown

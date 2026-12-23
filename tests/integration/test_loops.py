@@ -1,22 +1,17 @@
-"""Loop detection regression tests. Run: python -m pytest test_loops.py -q
-
-Needs the Forge sparse clone; set FORGE_RES if it isn't at the default path.
-"""
-import os
-
+"""Loop detection regression tests on real cards."""
 import pytest
 
 import engine
 from forge import load_cards
-from lowering import Event, lower_listener
+from lowering import Event, LoweredCard, lower_listener
+from turn import TypicalTurn
 
-FORGE_RES = os.environ.get("FORGE_RES", "/home/claude/vendor/forge/forge-gui/res")
 SEED = "Y'shtola, Night's Blessed"
 
 
 @pytest.fixture(scope="module")
-def cards():
-    return load_cards(FORGE_RES + "/cardsfolder")
+def cards(forge_res):
+    return load_cards(forge_res + "/cardsfolder")
 
 
 def listeners(cards, *names):
@@ -24,8 +19,8 @@ def listeners(cards, *names):
 
 
 def play(cards, *names):
-    seed = cards[SEED]
-    return engine.run(seed, listeners(cards, SEED, *names), [Event("Cast", "you", 1, card=engine._PROBE)])
+    turn = TypicalTurn.of(LoweredCard.from_card(cards[SEED]), cards.values())
+    return turn.play(listeners(cards, *names))
 
 
 @pytest.mark.parametrize("pair", [("Vito, Thorn of the Dusk Rose", "Exquisite Blood"),
